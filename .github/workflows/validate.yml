@@ -12,6 +12,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -30,6 +31,8 @@ jobs:
         run: xvfb-run -a node scripts/desktop-smoke.mjs
       - name: Native desktop tests (macOS / Windows)
         if: runner.os != 'Linux'
+        env:
+          DEBUG: pw:browser
         run: node scripts/desktop-smoke.mjs
       - run: npm run package
       - name: Archive app directory with executable permissions

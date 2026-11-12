@@ -24,6 +24,8 @@ await fs.writeFile(
   original,
   "# Native file\n\nOriginal content.\n\n![local](assets/pixel.png)\n",
 );
+const launchEnv = { ...process.env };
+delete launchEnv.ELECTRON_RUN_AS_NODE;
 const launch = () =>
   electron.launch({
     executablePath: process.env.QUIL_EXECUTABLE,
@@ -34,7 +36,7 @@ const launch = () =>
         ? ["--no-sandbox"]
         : []),
     ],
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "" },
+    env: launchEnv,
   });
 let app = await launch();
 try {
