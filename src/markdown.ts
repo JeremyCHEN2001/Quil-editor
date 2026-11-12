@@ -1,0 +1,154 @@
+import MarkdownIt from "markdown-it";
+import DOMPurify from "dompurify";
+import katex from "katex";
+import "katex/dist/katex.min.css";
+const md = new MarkdownIt({ html: true, linkify: true, typographer: false });
+md.inline.ruler.before("escape", "math_inline", (state, silent) => {
+  if (state.src[state.pos] !== "$" || state.src[state.pos + 1] === "$")
+    return false;
+  const end = state.src.indexOf("$", state.pos + 1);
+  if (end <= state.pos + 1) return false;
+  if (!silent) {
+    const token = state.push("math_inline", "math", 0);
+    token.content = state.src.slice(state.pos + 1, end);
+  }
+  state.pos = end + 1;
+  return true;
+});
+md.renderer.rules.math_inline = (tokens, index) =>
+  katex.renderToString(tokens[index].content, {
+    throwOnError: false,
+    trust: false,
+  });
+md.block.ruler.before("fence", "math_block", (state, start, end, silent) => {
+  const line = state.src.slice(
+    state.bMarks[start] + state.tShift[start],
+    state.eMarks[start],
+  );
+  if (!line.startsWith("$$")) return false;
+  let last = start,
+    content = line.slice(2),
+    closed = content.endsWith("$$");
+  if (closed) content = content.slice(0, -2);
+  else {
+    content = "";
+    for (last = start + 1; last < end; last++) {
+      const part = state.src.slice(state.bMarks[last], state.eMarks[last]);
+      if (part.trim() === "$$") {
+        closed = true;
+        break;
+      }
+      content += part + "\n";
+    }
+  }
+  if (!closed) return false;
+  if (silent) return true;
+  const token = state.push("math_block", "div", 0);
+  token.block = true;
+  token.content = content;
+  token.map = [start, last + 1];
+  state.line = last + 1;
+  return true;
+});
+md.renderer.rules.math_block = (tokens, index) =>
+  `<div class="math-block">${katex.renderToString(tokens[index].content, { displayMode: true, throwOnError: false, trust: false })}</div>`;
+const fence = md.renderer.rules.fence!;
+md.renderer.rules.fence = (tokens, index, options, env, self) =>
+  tokens[index].info.trim() === "mermaid"
+    ? `<pre class="diagram" data-diagram="true">${md.utils.escapeHtml(tokens[index].content)}</pre>`
+    : fence(tokens, index, options, env, self);
+for (const kind of ["html_block", "html_inline"])
+  md.renderer.rules[kind] = (tokens, index) =>
+    DOMPurify.sanitize(tokens[index].content, {
+      FORBID_TAGS: ["style", "iframe", "form", "input"],
+      FORBID_ATTR: ["style", "data-source-line", "data-source-end"],
+    });
+md.core.ruler.push("source_lines", (state) => {
+  if (!state.env.annotate) return;
+  for (const token of state.tokens) {
+    if (token.map && token.nesting !== -1) {
+      token.attrSet("data-source-line", String(token.map[0] + 1));
+      token.attrSet("data-source-end", String(token.map[1] + 1));
+    }
+  }
+});
+const sourceAttrs = (
+  token: { map: [number, number] | null },
+  env: { annotate?: boolean },
+) =>
+  env.annotate && token.map
+    ? ` data-source-line="${token.map[0] + 1}" data-source-end="${token.map[1] + 1}"`
+    : "";
+const htmlBlock = md.renderer.rules.html_block!;
+md.renderer.rules.html_block = (tokens, index, options, env, self) =>
+  `<div${sourceAttrs(tokens[index], env)}>${htmlBlock(tokens, index, options, env, self)}</div>`;
+const mathBlock = md.renderer.rules.math_block!;
+md.renderer.rules.math_block = (tokens, index, options, env, self) =>
+  mathBlock(tokens, index, options, env, self).replace(
+    "<div ",
+    `<div${sourceAttrs(tokens[index], env)} `,
+  );
+const mappedFence = md.renderer.rules.fence!;
+md.renderer.rules.fence = (tokens, index, options, env, self) => {
+  const token = tokens[index];
+  if (env.annotate && token.map && token.info.trim() !== "mermaid") {
+    const lines = token.content.replace(/\n$/, "").split("\n");
+    return `<pre${sourceAttrs(token, env)}><code>${lines.map((line, i) => `<span class="code-source-line" data-source-line="${token.map![0] + i + 2}">${md.utils.escapeHtml(line) || "&#8203;"}</span>`).join("")}</code></pre>`;
+  }
+  return mappedFence(tokens, index, options, env, self).replace(
+    '<pre class="diagram"',
+    `<pre${sourceAttrs(token, env)} class="diagram"`,
+  );
+};
+export function renderMarkdown(text: string, annotate = false) {
+  return DOMPurify.sanitize(md.render(text, { annotate }), {
+    ADD_ATTR: ["data-diagram"],
+    FORBID_TAGS: ["style", "iframe", "form", "input"],
+  });
+}
+export function blocks(text: string) {
+  const tokens = md.parse(text, {});
+  const result: { fromLine: number; toLine: number }[] = [];
+  for (const token of tokens) {
+    if (token.level === 0 && token.map && token.nesting !== -1)
+      result.push({ fromLine: token.map[0], toLine: token.map[1] });
+  }
+  return result;
+}
+let serial = 0;
+export async function renderDiagrams(container: HTMLElement) {
+  const items = [...container.querySelectorAll<HTMLElement>("[data-diagram]")];
+  if (!items.length) return;
+  const { default: mermaid } = await import("mermaid");
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: "neutral",
+    htmlLabels:false,
+    flowchart:{htmlLabels:false},
+    suppressErrorRendering: true,
+  });
+  for (const el of items) {
+    if (!el.isConnected) continue;
+    try {
+      const { svg } = await mermaid.render(
+        `quil-diagram-${++serial}`,
+        el.textContent || "",
+      );
+      if (el.isConnected) {
+        el.innerHTML = DOMPurify.sanitize(svg, {
+          USE_PROFILES: { svg: true, svgFilters: true },
+        });
+        el.removeAttribute("data-diagram");
+      }
+    } catch {
+      el.textContent = "流程图语法有误，请检查 Mermaid 源码。";
+      el.classList.add("render-error");
+    }
+  }
+}
+export const markdownFormat = {
+  id: "markdown",
+  extensions: ["md", "markdown", "mdown"],
+  render: renderMarkdown,
+};
