@@ -220,6 +220,7 @@ app.whenReady().then(async () => {
     minWidth: 420,
     minHeight: 480,
     title: "Quil",
+    icon: path.join(__dirname, "icon.png"),
     backgroundColor: "#f5f7f1",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),

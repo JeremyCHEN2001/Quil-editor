@@ -2,6 +2,10 @@
 
 一个本地优先的 Markdown 桌面编辑器。基于仓库里的 PRD v1.1 独立实现，不依赖 Typora 的代码、资源或逆向结果。当前版本为 **0.3.0 开发预览版**，不是 PRD 全量验收通过的正式版。
 
+## 下载体验
+
+三平台安装包发布在 [GitHub Releases](https://github.com/JeremyCHEN2001/Quil-editor/releases/latest)（开发预览版，未签名/未公证）。macOS 与 Windows 首次打开会被系统拦截，放行步骤见 [安装指引](docs/INSTALL.md)。推送 `v*` 标签会由 `.github/workflows/release.yml` 自动构建 macOS arm64/x64、Windows、Linux 安装包并创建 prerelease。
+
 ## 运行
 
 需要 Node.js 22.12+ 和 npm。已在本机 macOS Apple Silicon 验证。
@@ -74,4 +78,4 @@ Electron 首次运行会下载二进制。如官方下载超时，可临时设�
 
 0.3 增加磁盘恢复日志、未变化预览块复用、文本点击定位、Chromium 组合输入测试和导出视觉矩阵。详见 [验收记录](docs/ACCEPTANCE.md)。
 
-`npm run dist` 生成本地安装交付物；`npm run release` 强制检查签名与公证配置，不会自动发布。缺少证书时不能宣称正式发布，流程与真实 IME/三平台验收清单见 [RELEASE.md](docs/RELEASE.md)。
+`npm run dist` 生成本地安装交付物；`npm run release` 强制检查签名与公证配置，不会自动发布。缺少证书时不能宣称正式发布，流程与真实 IME/三平台验收清单见 [RELEASE.md](docs/RELEASE.md)。GitHub Releases 上的 prerelease 是未签名预览体验包，不属于正式发布。应用图标由 `logo.svg` 生成：`npm run icons` 重新产出 `build/icon.icns`、`build/icon.ico`、`build/icon.png` 与 favicon。

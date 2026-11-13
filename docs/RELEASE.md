@@ -4,6 +4,10 @@
 
 `npm run dist` 生成当前平台的交付物，macOS 为 DMG 和 ZIP，Windows 为 NSIS，Linux 为 AppImage。缺少证书的本地产物仅为测试包，不得标注为正式签名、公证通过。
 
+## 预览体验通道（未签名）
+
+推送 `v*` 标签触发 `.github/workflows/release.yml`：macOS（arm64/x64 的 DMG+ZIP）、Windows（NSIS）、Linux（AppImage）自动构建并创建 GitHub prerelease，附 [安装指引](INSTALL.md)。该通道产物明确标注「开发预览版、未签名未公证」，仅用于小范围体验，不替代下方正式发布门槛。
+
 ## 正式签名、公证
 
 `npm run release` 是发布前置检查入口，不会上传或自动发布。macOS 要求安全注入 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；Windows 要求 `CSC_LINK`、`CSC_KEY_PASSWORD`。缺失时立即失败。证书及密码不得提交到代码库。macOS 开启 hardened runtime、强制签名及 notarization。签名后的应用仍需在干净机器执行 Gatekeeper/安装测试。

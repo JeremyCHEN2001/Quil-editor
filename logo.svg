@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="quil-bg" x1="0" y1="88" x2="0" y2="936" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#5a7667"/>
+      <stop offset="0.5" stop-color="#4b6758"/>
+      <stop offset="1" stop-color="#405a4c"/>
+    </linearGradient>
+    <radialGradient id="quil-sheen" cx="0.5" cy="0.1" r="0.6">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="88" y="88" width="848" height="848" rx="190" fill="url(#quil-bg)"/>
+  <rect x="88" y="88" width="848" height="848" rx="190" fill="url(#quil-sheen)"/>
+  <path fill="#ffffff" fill-rule="evenodd" d="M 278 472 a 242 257 0 1 1 484 0 a 242 257 0 1 1 -484 0 Z M 368 474 a 152 191 0 1 0 304 0 a 152 191 0 1 0 -304 0 Z"/>
+  <path fill="#ffffff" fill-rule="evenodd" d="M 536 650 C 552 712 598 778 664 812 C 722 842 792 834 838 778 C 802 798 744 798 696 772 C 636 716 592 668 584 648 C 568 662 552 662 536 650 Z M 780 812 C 806 800 826 786 840 768 C 824 790 804 804 782 816 Z M 745 820 C 772 812 796 800 812 786 C 794 804 770 816 747 824 Z"/>
+  <path fill="#ffffff" d="M 830 786 C 846 776 858 762 866 746 C 858 766 846 780 832 790 Z"/>
+  <path fill="#ffffff" d="M 812 806 C 830 800 846 790 856 778 C 844 794 828 804 814 810 Z"/>
+</svg>

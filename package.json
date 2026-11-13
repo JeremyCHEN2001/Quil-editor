@@ -14,7 +14,8 @@
     "format": "prettier --write src electron tests scripts",
     "test:unit": "node --test tests/workspace.test.cjs tests/recovery.test.cjs",
     "dist": "npm run build && electron-builder --publish never",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
     "@codemirror/commands": "^6.10.0",
@@ -48,6 +49,7 @@
     ],
     "mac": {
       "category": "public.app-category.productivity",
+      "icon": "build/icon.icns",
       "target": [
         "dmg",
         "zip"
@@ -55,13 +57,20 @@
       "hardenedRuntime": true
     },
     "win": {
+      "icon": "build/icon.ico",
       "target": "nsis"
     },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
     "linux": {
+      "icon": "build/icon.png",
       "target": "AppImage"
     },
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     }
   },
   "description": "Quil — 本地优先的三模式 Markdown 桌面编辑器",
