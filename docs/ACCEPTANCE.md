@@ -20,7 +20,7 @@
 
 ## 明确未完成的验收
 
-- 系统级真实 IME 候选操作、Windows/Linux 和旧系统最低版本：需要实际系统与运行记录。见 RELEASE.md，现有浏览器 IME 测试不替代这些结果。
+- 系统级真实 IME 候选操作和旧系统最低版本：仍需要人工实测。Windows/Linux 的当前 CI 运行环境已通过自动验收。见 RELEASE.md，现有浏览器 IME 测试不替代这些结果。
 - 签名、公证：本机没有有效身份，没有开发者凭据，不能生成正式已签名公证版本。
 - 比例与一行精度：沿用第二版行号/块锚点映射。正文、表格、代码以对应锚点同步；非线性图表内部插值，文档首尾受滚动范围限制。一行精度仅适用于已有测试样本，不能普遍保证。
 - 相对资源/文件夹树及表格/图片面板已在 0.2 实现并回归；跨目录另存时仍不自动复制资源，Markdown 管道表格不支持合并单元格。旧版待办不应误读为这些能力完全没有实现。
@@ -29,4 +29,18 @@
 
 已生成 macOS Apple Silicon 的 Quil-0.3.0-arm64.dmg 和 ZIP，最终应用原生测试通过，hdiutil verify 校验通过，SHA256SUMS.txt 已生成。它们是未签名、未公证的测试安装包。
 
-私有仓库 JeremyCHEN2001/Quil-editor 已创建；首轮推送被 GitHub 的 workflow 权限检查拒绝，等待账户补充授权后重试。尚无远程三平台运行结果。
+私有仓库 [JeremyCHEN2001/Quil-editor](https://github.com/JeremyCHEN2001/Quil-editor) 已推送，workflow 授权已完成。
+
+## 三平台实际运行结果
+
+运行：[43211295513](https://github.com/JeremyCHEN2001/Quil-editor/actions/runs/43211295513)，已验证代码提交：`e00d578`。首轮 Windows 在 Electron 启动阶段失败；移除测试进程环境中的 `ELECTRON_RUN_AS_NODE` 后，未跳过原生步骤，完整重跑通过。
+
+| 平台 | 实际系统 | 结果 |
+| --- | --- | --- |
+| macOS | 26.7.2 / arm64 | 2 项文件系统测试、22 项浏览器测试、原生测试、生产构建、应用目录打包和上传全部通过 |
+| Windows | Windows Server 2025 / 10.0.26100 | 同上，原生启动与文件操作已通过 |
+| Linux | Ubuntu 26.04.1 LTS | 同上，原生测试在 Xvfb 下执行 |
+
+三平台产物在运行页面 Artifacts 区域：`quil-macOS`、`quil-Windows`、`quil-Linux`，保留期 7 天。压缩包包含未签名应用目录及测试截图；需要仓库访问权限下载。
+
+这些结果不替代 Windows 10 / macOS 12 最低版本、系统级真实 IME、交互式安装卸载、签名与公证验收。当前 CI 的 Actions v4 有 Node 20 退役提示，运行器已使用 Node 24 执行，未造成步骤失败；后续可以单独升级 Actions 版本。

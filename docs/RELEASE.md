@@ -12,7 +12,8 @@
 
 ## 三平台矩阵
 
-`.github/workflows/validate.yml` 提供 macOS / Windows / Ubuntu 流程。将项目放入目标 Git 仓库后才能运行。当前已初始化 Git 并创建 JeremyCHEN2001/Quil-editor 私有仓库，等待补充 workflow 权限后推送；没有远程 Actions 执行记录；本机 macOS 结果不能代替 Windows/Linux 验收。
+`.github/workflows/validate.yml` 已在私有仓库 JeremyCHEN2001/Quil-editor 中实际运行。修复测试启动环境的 ELECTRON_RUN_AS_NODE 后，macOS、Windows、Ubuntu 全部通过。对应提交为 e00d578，运行记录：[43211295513](https://github.com/JeremyCHEN2001/Quil-editor/actions/runs/43211295513)。产物为保留可执行权限的应用目录压缩包，保留期 7 天；不是已签名的正式安装器。
+
 
 正式发布需分别记录操作系统版本、安装/卸载、文件打开保存、恢复日志、图片路径、IME 和导出结果；尤其 Windows 10 与 macOS 12 最低版本需要单独机器验证。
 
