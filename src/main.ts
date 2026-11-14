@@ -370,6 +370,8 @@ function highlightPreviewSearch() {
   }
 }
 let modeEpoch = 0;
+let preservedModeAnchor: number | null = null;
+let lastModeScrollTop = 0;
 function setMode(mode: Mode) {
   if (!active) return;
   if (fileKind(name) !== "markdown") mode = "source";
@@ -380,7 +382,11 @@ function setMode(mode: Mode) {
   }
   scrollSync.suspend();
   const epoch = ++modeEpoch;
-  const anchor = sourcePosition(view);
+  const anchor =
+    preservedModeAnchor !== null &&
+    Math.abs(view.scrollDOM.scrollTop - lastModeScrollTop) < 1
+      ? preservedModeAnchor
+      : sourcePosition(view);
   settings.mode = mode;
   $("#workspace").dataset.mode = mode;
   view.dispatch({
@@ -414,6 +420,8 @@ function setMode(mode: Mode) {
     requestAnimationFrame(() => {
       if (epoch !== modeEpoch) return;
       view.scrollDOM.scrollTop = sourceTop(view, anchor);
+      preservedModeAnchor = anchor;
+      lastModeScrollTop = view.scrollDOM.scrollTop;
       if (mode === "split") scrollSync.refresh();
     });
   });
@@ -530,6 +538,7 @@ function locationReloadDocument(text: string, filename: string) {
     } catch {}
   }
   dirty = text !== originalText;
+  preservedModeAnchor = null;
   view.setState(createState(text));
   $("#empty").hidden = true;
   document
