@@ -116,7 +116,10 @@ ipcMain.handle("document:open", async (event) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     properties: ["openFile"],
     filters: [
-      { name: "Markdown", extensions: ["md", "markdown", "mdown", "txt"] },
+      {
+        name: "Markdown",
+        extensions: ["md", "markdown", "mdown", "txt", "json"],
+      },
     ],
   });
   if (canceled) return null;
@@ -164,14 +167,32 @@ ipcMain.handle("asset:import", async (event, data) => {
   return workspace.importImage(data, currentPath);
 });
 
-ipcMain.handle("document:save", async (event, text, saveAs) => {
+ipcMain.handle("document:save", async (event, text, saveAs, suggestedName) => {
   verify(event);
   validate(text);
   let target = currentPath;
   if (!target || saveAs) {
     const result = await dialog.showSaveDialog(win, {
-      defaultPath: target || path.join(workspace.root || "", "未命名.md"),
-      filters: [{ name: "Markdown", extensions: ["md"] }],
+      defaultPath:
+        target ||
+        path.join(
+          workspace.root || "",
+          path.basename(
+            typeof suggestedName === "string" ? suggestedName : "未命名.md",
+          ),
+        ),
+      filters: [
+        {
+          name: "文档",
+          extensions: [
+            path
+              .extname(
+                typeof suggestedName === "string" ? suggestedName : "a.md",
+              )
+              .slice(1) || "md",
+          ],
+        },
+      ],
     });
     if (result.canceled) return null;
     target = result.filePath;

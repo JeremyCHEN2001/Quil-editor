@@ -11,7 +11,8 @@ contextBridge.exposeInMainWorld("quil", {
   importImage: (data) => ipcRenderer.invoke("asset:import", data),
   reset: () => ipcRenderer.invoke("document:reset"),
   open: () => ipcRenderer.invoke("document:open"),
-  save: (text, saveAs) => ipcRenderer.invoke("document:save", text, saveAs),
+  save: (text, saveAs, name) =>
+    ipcRenderer.invoke("document:save", text, saveAs, name),
   exportFile: (content, extension) =>
     ipcRenderer.invoke("document:export", content, extension),
   onCommand: (callback) =>

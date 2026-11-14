@@ -41,14 +41,14 @@ Electron 首次运行会下载二进制。如官方下载超时，可临时设�
 - 图片属性面板：修改路径、替代文字、宽度，选择本地图片、查看原始尺寸、删除图片。设置宽度时使用 Markdown 支持的 HTML `img` 标签。
 - 本地相对路径图片，包括工作文件夹内的 `../assets`、中文和含空格的路径。HTML 导出将相对图片内嵌，不依赖原文件夹。
 - 图片粘贴/拖入（PNG、JPEG、GIF、WebP，单图不超过 5MB）：已保存的桌面文档写入同级 `assets/`；未保存文档与浏览器版使用 data URL。另支持 HTTPS 图片和本地 SVG 显示。
-- 文件夹工作区：按需展开子目录、打开 Markdown、刷新、切回窗口自动刷新；重启恢复工作目录与文档资源路径。
+- 文件夹工作区：按需展开子目录、打开 Markdown / TXT / JSON、刷新、切回窗口自动刷新；重启恢复工作目录与文档资源路径。
 - Markdown、HTML 导出和系统打印/PDF。HTML 导出将公式转换为 MathML，流程图转换为 SVG；渲染不执行文档脚本。
 
 ## 架构
 
 `src/main.ts` 管理应用交互与单一 EditorView，`src/live-preview.ts` 用 StateField 和块级 Decoration 实现即时渲染。切换模式只重配置扩展，不经过 Markdown→富文本→Markdown 的序列化，因此保持源码原样和统一历史。
 
-`src/markdown.ts` 集中 Markdown、公式、流程图渲染和清洗。Mermaid 按需加载并异步渲染。`markdownFormat` 是后续格式适配的起点，暂未实现多格式系统。
+`src/markdown.ts` 集中 Markdown、公式、流程图渲染和清洗。Mermaid 按需加载并异步渲染。`markdownFormat` 是后续格式适配的起点，TXT / JSON 由 `src/formats.ts` 提供独立格式处理。
 
 `electron/main.cjs` 负责文件权限、原生对话框、原子写入和外部冲突检测。渲染进程禁用 Node，启用 sandbox/contextIsolation，通过限定 IPC 通道访问已由用户选择的文档。
 
@@ -79,3 +79,19 @@ Electron 首次运行会下载二进制。如官方下载超时，可临时设�
 0.3 增加磁盘恢复日志、未变化预览块复用、文本点击定位、Chromium 组合输入测试和导出视觉矩阵。详见 [验收记录](docs/ACCEPTANCE.md)。
 
 `npm run dist` 生成本地安装交付物；`npm run release` 强制检查签名与公证配置，不会自动发布。缺少证书时不能宣称正式发布，流程与真实 IME/三平台验收清单见 [RELEASE.md](docs/RELEASE.md)。GitHub Releases 上的 prerelease 是未签名预览体验包，不属于正式发布。应用图标由 `logo.svg` 生成：`npm run icons` 重新产出 `build/icon.icns`、`build/icon.ico`、`build/icon.png` 与 favicon。
+
+
+## TXT / JSON 编辑
+
+工具栏「文档格式」可选择 Markdown、TXT 或 JSON；切换格式保留文字，并以新文件保存。打开文件时按扩展名识别。
+
+- TXT：舒适的中文系统字体、17px 字号、宽松行距与居中阅读宽度，保留行号、查找替换、撤销和自动换行；不会解释 Markdown 标记。
+- JSON：语法高亮、括号匹配、折叠、两空格缩进。打开有效 JSON 或粘贴后全文有效时自动格式化，也可点击「格式化 JSON」。错误 JSON 保留原文，状态栏提示语法问题。
+- 自动格式化仅调整空白，保留大整数、指数写法、重复字段和字符串转义；打开时不会自动覆盖磁盘文件，保存后才写回。粘贴格式化支持撤销。
+
+本轮本机验证包含 26 项浏览器测试、文件系统测试及原生 TXT/JSON 打开保存；上方三平台记录属于先前版本，新功能的其他平台验收仍待运行。
+
+
+预览发布工作流会先检查版本标签、运行浏览器与原生测试，再生成三平台安装包、SHA-256 校验文件及 **Release 草稿**；维护者检查后手动发布。私有仓库的 Release 需要访问权限，小范围体验也可直接分享安装包与校验文件。正式签名发布仍使用单独的签名检查流程。
+
+Logo 的矢量轮廓依据 `logo.png` 重绘，保留倾斜 Q、粗细笔画和笔刷尾部；渐变代替原图纸张纹理，外边距透明。所有平台图标与应用内标识统一从 `logo.svg` 生成。

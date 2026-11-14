@@ -1,3 +1,6 @@
+import { fileKind, prettyJson, jsonError, plainHtml } from "./formats";
+import { json } from "@codemirror/lang-json";
+import { foldGutter, bracketMatching } from "@codemirror/language";
 import { patchPreview } from "./incremental-preview";
 import { EditorState, Compartment } from "@codemirror/state";
 import {
@@ -45,7 +48,11 @@ interface Desktop extends WorkspaceBridge {
   importImage: (data: string) => Promise<string>;
   reset: () => Promise<void>;
   open: () => Promise<{ text: string; name: string } | null>;
-  save: (text: string, saveAs: boolean) => Promise<{ name: string } | null>;
+  save: (
+    text: string,
+    saveAs: boolean,
+    name?: string,
+  ) => Promise<{ name: string } | null>;
   exportFile: (content: string, extension: string) => Promise<boolean>;
   onCommand: (cb: (command: string) => void) => void;
 }
@@ -72,13 +79,61 @@ let active = true,
   locked = false;
 const icons = { sidebar: "▤", focus: "▱", split: "◫", source: "‹›" };
 $("#app").innerHTML =
-  `<header class="titlebar"><div class="brand"><span class="brand-mark">Q</span> Quil <span class="version">一个安静的写作空间</span></div><div id="filename"></div><button id="save" class="quiet">保存 <kbd>⌘ S</kbd></button></header>
-<div class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown 文件">打开</button><span class="tool-separator"></span><button data-format="heading" title="标题">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button></div></div>
-<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开一份 Markdown，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span>实时预览 · 只读</span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
-<footer><div><span class="local-dot"></span><span id="save-status">已在本地恢复</span></div><div><span id="position"></span><span id="word-count"></span><span>Markdown</span><span>UTF-8</span></div></footer>
-<div id="menu" hidden><div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt" hidden>`;
+  `<header class="titlebar"><div class="brand"><img class="brand-mark brand-icon" src="./favicon.svg" alt="Quil"> Quil <span class="version">一个安静的写作空间</span></div><div id="filename"></div><button id="save" class="quiet">保存 <kbd>⌘ S</kbd></button></header>
+<div class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON 文件">打开</button><span class="tool-separator"></span><button data-format="heading" title="标题">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button></div></div>
+<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT 或 JSON，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span>实时预览 · 只读</span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
+<footer><div><span class="local-dot"></span><span id="save-status">已在本地恢复</span></div><div><span id="position"></span><span id="word-count"></span><span id="format-status">Markdown</span><span>UTF-8</span></div></footer>
+<div id="menu" hidden><div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json" hidden>`;
+const languageConfig = new Compartment();
 const lineConfig = new Compartment(),
   readonlyConfig = new Compartment();
+function languageExtensions() {
+  return fileKind(name) === "json"
+    ? [json(), foldGutter(), bracketMatching()]
+    : fileKind(name) === "markdown"
+      ? [markdown(), keymap.of(markdownKeymap)]
+      : [];
+}
+function configureFormat() {
+  const kind = fileKind(name);
+  $("#workspace").dataset.format = kind;
+  $("#editor-label").innerHTML = `${kind === "text" ? "TXT" : kind.toUpperCase()} <span>可编辑</span>`;
+  $("#format-status").title = "";
+  $("#format-status").textContent =
+    kind === "markdown" ? "Markdown" : kind === "text" ? "纯文本" : "JSON";
+  document
+    .querySelectorAll<HTMLButtonElement>(
+      "[data-mode],[data-format],#heading-picker,#insert-table,#insert-image",
+    )
+    .forEach((b) => (b.disabled = kind !== "markdown" || !active));
+  const select = document.querySelector<HTMLSelectElement>("#file-kind");
+  if (select) select.value = kind;
+  $("#export-md").textContent =
+    kind === "markdown"
+      ? "导出 Markdown"
+      : kind === "json"
+        ? "导出 JSON"
+        : "导出 TXT";
+  const b = document.querySelector<HTMLButtonElement>("#format-json");
+  if (b) b.hidden = kind !== "json";
+}
+function formatJsonDocument(notify = true) {
+  if (fileKind(name) !== "json" || locked || view.composing) return;
+  try {
+    const source = view.state.doc.toString(),
+      formatted = prettyJson(source);
+    if (source !== formatted)
+      view.dispatch({
+        changes: { from: 0, to: source.length, insert: formatted },
+        selection: {
+          anchor: Math.min(view.state.selection.main.head, formatted.length),
+        },
+        userEvent: "input.format",
+      });
+  } catch (e) {
+    if (notify) toast("JSON 语法有误，保留原文：" + String(e));
+  }
+}
 function createState(doc: string) {
   return EditorState.create({
     doc,
@@ -99,7 +154,7 @@ function createState(doc: string) {
         "No matches": "无匹配结果",
       }),
       history(),
-      markdown(),
+      languageConfig.of(languageExtensions()),
       syntaxHighlighting(defaultHighlightStyle),
       drawSelection(),
       highlightActiveLine(),
@@ -112,7 +167,7 @@ function createState(doc: string) {
       keymap.of([
         ...historyKeymap,
         ...searchKeymap,
-        ...markdownKeymap,
+
         ...defaultKeymap,
         indentWithTab,
         {
@@ -132,6 +187,11 @@ function createState(doc: string) {
       ]),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
+          if (
+            fileKind(name) === "json" &&
+            update.transactions.some((t) => t.isUserEvent("input.paste"))
+          )
+            queueMicrotask(() => formatJsonDocument(false));
           dirty = true;
           updateTitle();
           clearTimeout(draftTimer);
@@ -206,6 +266,13 @@ function updateTitle() {
   document.title = `${name} — Quil`;
 }
 function updateStatus() {
+  if (fileKind(name) === "json") {
+    const error = jsonError(view.state.doc.toString());
+    $("#format-status").textContent = error
+      ? "JSON · 语法有误"
+      : "JSON · 有效";
+    $("#format-status").title = error;
+  }
   const line = view.state.doc.lineAt(view.state.selection.main.head);
   const picker = document.querySelector<HTMLButtonElement>("#heading-picker");
   if (picker) {
@@ -218,6 +285,11 @@ function updateStatus() {
     `${view.state.doc.length.toLocaleString()} 字符`;
 }
 function updateOutline() {
+  if (fileKind(name) !== "markdown") {
+    $("#outline").replaceChildren();
+    $("#heading-count").textContent = "";
+    return;
+  }
   const outline = $("#outline");
   outline.replaceChildren();
   let fence = false,
@@ -251,6 +323,7 @@ function schedulePreview() {
   previewTimer = window.setTimeout(updatePreview, large ? 300 : 55);
 }
 function updatePreview() {
+  if (fileKind(name) !== "markdown") return;
   if (settings.mode !== "split" || !active) return;
   const preview = $("#preview");
   patchPreview(preview, renderMarkdown(view.state.doc.toString(), true));
@@ -299,6 +372,7 @@ function highlightPreviewSearch() {
 let modeEpoch = 0;
 function setMode(mode: Mode) {
   if (!active) return;
+  if (fileKind(name) !== "markdown") mode = "source";
   if (view.composing) {
     queuedMode = mode;
     view.contentDOM.blur();
@@ -401,9 +475,14 @@ async function save(saveAs = false) {
   const snapshot = view.state.doc;
   try {
     if (window.quil) {
-      const result = await window.quil.save(snapshot.toString(), saveAs);
+      const result = await window.quil.save(snapshot.toString(), saveAs, name);
       if (!result) return;
       name = result.name;
+      view.dispatch({
+        effects: languageConfig.reconfigure(languageExtensions()),
+      });
+      configureFormat();
+      setMode(settings.mode);
       resetAssets();
       view.dispatch({ effects: changeMode.of(settings.mode) });
       void hydrateImages(view.dom);
@@ -443,7 +522,14 @@ function locationReloadDocument(text: string, filename: string) {
   clearTimeout(draftTimer);
   active = true;
   dirty = false;
+  const originalText = text;
   name = filename;
+  if (fileKind(name) === "json") {
+    try {
+      text = prettyJson(text);
+    } catch {}
+  }
+  dirty = text !== originalText;
   view.setState(createState(text));
   $("#empty").hidden = true;
   document
@@ -453,6 +539,7 @@ function locationReloadDocument(text: string, filename: string) {
     .forEach((b) => (b.disabled = false));
   locked = false;
   $<HTMLInputElement>("#readonly").checked = false;
+  configureFormat();
   setMode(settings.mode);
   updateTitle();
   updateOutline();
@@ -477,11 +564,16 @@ async function newDocument() {
   locationReloadDocument("", "未命名.md");
 }
 async function exportFile(extension: string) {
+  if (extension === "md" && fileKind(name) !== "markdown") {
+    download(view.state.doc.toString(), name, "text/plain");
+    return;
+  }
   if (!active) return;
   const text = view.state.doc.toString();
   const exportRoot = document.createElement("div");
   exportRoot.hidden = true;
-  exportRoot.innerHTML = renderMarkdown(text);
+  exportRoot.innerHTML =
+    fileKind(name) === "markdown" ? renderMarkdown(text) : plainHtml(text);
   document.body.append(exportRoot);
   try {
     await Promise.all([renderDiagrams(exportRoot), hydrateImages(exportRoot)]);
@@ -507,7 +599,7 @@ async function exportFile(extension: string) {
   }
 }
 function acceptImages(files: FileList | undefined, event: Event) {
-  if (locked || !files?.length) return false;
+  if (locked || fileKind(name) !== "markdown" || !files?.length) return false;
   const images = [...files].filter((f) =>
     ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type),
   );
@@ -548,8 +640,43 @@ const scrollSync = setupScrollSync(
   $("#preview"),
   () => settings.mode === "split" && settings.syncScroll,
 );
-const formatting = setupFormatting(view, () => active && !locked);
-const objects = setupObjects(view, () => active && !locked, toast);
+const kinds = document.createElement("select");
+kinds.id = "file-kind";
+kinds.setAttribute("aria-label", "文档格式");
+kinds.innerHTML =
+  '<option value="markdown">Markdown</option><option value="text">TXT</option><option value="json">JSON</option>';
+document.querySelector(".tools")!.append(kinds);
+kinds.onchange = async () => {
+  if (!active || locked || saving) {
+    kinds.value = fileKind(name);
+    return;
+  }
+  name =
+    name.replace(/\.[^.]+$/, "") +
+    ({ markdown: ".md", text: ".txt", json: ".json" }[kinds.value] || ".md");
+  await window.quil?.reset();
+  dirty = true;
+  view.dispatch({ effects: languageConfig.reconfigure(languageExtensions()) });
+  configureFormat();
+  setMode(settings.mode);
+  updateTitle();
+  updateOutline();
+  saveDraft();
+};
+const jsonButton = document.createElement("button");
+jsonButton.id = "format-json";
+jsonButton.textContent = "格式化 JSON";
+jsonButton.onclick = () => formatJsonDocument();
+document.querySelector(".tools")!.append(jsonButton);
+const formatting = setupFormatting(
+  view,
+  () => active && !locked && fileKind(name) === "markdown",
+);
+const objects = setupObjects(
+  view,
+  () => active && !locked && fileKind(name) === "markdown",
+  toast,
+);
 $("#insert-table").onclick = () => objects.insert("table");
 $("#insert-image").onclick = () => objects.insert("image");
 const fileTree = setupFileTree(
@@ -672,7 +799,10 @@ $("#print").onclick = async () => {
   const article = document.createElement("article");
   article.id = "print-content";
   article.className = "prose";
-  article.innerHTML = renderMarkdown(view.state.doc.toString());
+  article.innerHTML =
+    fileKind(name) === "markdown"
+      ? renderMarkdown(view.state.doc.toString())
+      : plainHtml(view.state.doc.toString());
   document.body.append(article);
   await Promise.all([renderDiagrams(article), hydrateImages(article)]);
   window.print();
@@ -759,6 +889,7 @@ window.quil?.onCommand(async (command) => {
   if (command === "undo") undo(view);
   if (command === "redo") redo(view);
 });
+configureFormat();
 updateTitle();
 updateStatus();
 updateOutline();
@@ -777,5 +908,6 @@ if (import.meta.env.DEV)
       undo: () => undo(view),
       redo: () => redo(view),
       renderMarkdown,
+      locationReloadDocument,
     },
   });

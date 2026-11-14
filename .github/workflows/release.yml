@@ -21,7 +21,19 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:unit
+      - run: npm test
+      - name: Verify tag matches package version
+        shell: bash
+        run: node -e 'if (process.env.GITHUB_REF_NAME !== "v" + require("./package.json").version) process.exit(1)'
       - run: npm run build
+      - name: Native desktop tests (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/desktop-smoke.mjs
+      - name: Native desktop tests (macOS / Windows)
+        if: runner.os != 'Linux'
+        run: node scripts/desktop-smoke.mjs
       - name: Package macOS (arm64 + x64)
         if: runner.os == 'macOS'
         shell: bash
@@ -56,15 +68,19 @@ jobs:
           pattern: release-*
           merge-multiple: true
           path: artifacts
+      - name: Generate checksums
+        shell: bash
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
           prerelease: true
+          draft: true
           fail_on_unmatched_files: true
           body: |
             ## Quil ${{ github.ref_name }} 开发预览版
 
-            未签名、未公证的预览体验包，源码公开可审计，文档与草稿全部保存在本地。首次打开会被系统安全机制拦截，属预期现象，请按[安装指引](https://github.com/JeremyCHEN2001/Quil-editor/blob/main/docs/INSTALL.md)操作。
+            未签名、未公证的预览体验包，当前仓库私有，下载需要访问权限；也可由维护者直接分发安装包与校验和。文档与草稿默认保存在本地，远程图片会访问网络。首次打开可能被系统安全机制拦截，属预期现象，请按[安装指引](https://github.com/JeremyCHEN2001/Quil-editor/blob/main/docs/INSTALL.md)操作。
 
             | 系统 | 下载文件 |
             | --- | --- |

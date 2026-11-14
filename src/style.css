@@ -1017,3 +1017,51 @@ footer > div:first-child {
     padding: 20px;
   }
 }
+.brand-icon {
+  object-fit: contain;
+  background: none;
+  border-radius: 0;
+}
+#file-kind {
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: #f5f8ef;
+  color: #52684a;
+  border-radius: 5px;
+  padding: 5px;
+  max-width: 100px;
+}
+#workspace[data-format="text"] .cm-content {
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 17px;
+  line-height: 1.95;
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 45px 50px 160px !important;
+  width: 100%;
+}
+#workspace[data-format="text"] .cm-gutters {
+  padding-top: 45px;
+}
+#workspace[data-format="json"] .cm-content {
+  font-size: 14px;
+  line-height: 1.8;
+}
+#workspace[data-format="json"] .cm-foldGutter {
+  color: #688660;
+}
+.plain-document {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 16px/1.9 system-ui;
+}
+#format-json {
+  font-size: 11px;
+}
+.toolbar {
+  flex-wrap: wrap;
+}
+
+/* CodeMirror computes the top spacer from content padding itself. */
+#workspace[data-format="text"] .cm-gutters,
+#workspace[data-format="json"] .cm-gutters { padding-top: 0; }

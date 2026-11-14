@@ -1,10 +1,10 @@
 # 安装与体验指引
 
-Quil 当前是**开发预览版**：安装包未购买开发者证书做签名和公证，因此 macOS 与 Windows 首次打开会被系统拦截。这是系统对未签名应用的正常防护，按下面步骤放行即可。应用源码公开可审计，文档与草稿全部只保存在你自己的电脑上，不联网上传任何内容。
+Quil 当前是**开发预览版**：安装包未购买开发者证书做签名和公证，因此 macOS 与 Windows 首次打开可能被系统拦截。这是系统对未签名应用的正常防护，按下面步骤放行即可。当前仓库为私有，只有获授权的 GitHub 用户可以访问源码与 Release；你也可以将安装包和校验和直接发给同事朋友。文档与草稿默认保存在本地；文档中的远程图片仍会发起网络请求。
 
 ## 下载
 
-最新版本：<https://github.com/JeremyCHEN2001/Quil-editor/releases/latest>
+最新版本：<https://github.com/JeremyCHEN2001/Quil-editor/releases>
 
 | 你的系统 | 下载文件 |
 | --- | --- |
@@ -22,15 +22,9 @@ Quil 当前是**开发预览版**：安装包未购买开发者证书做签名�
 3. 打开「系统设置 → 隐私与安全性」，向下滚到「安全性」区域，会看到「已阻止使用"Quil"…」，点旁边的「**仍要打开**」，用 Touch ID 或密码确认。
 4. 再次双击 Quil，在弹窗里点「打开」。之后即可正常使用，不再提示。
 
-备选方法（终端一条命令，移除下载隔离标记）：
+如果系统提示「已损坏」，请先核对下载来源与 SHA-256 校验和，重新下载并检查系统兼容性。不能仅凭该提示认定是隔离标记问题；不要全局关闭 Gatekeeper 或清除所有扩展属性。
 
-```sh
-xattr -cr /Applications/Quil.app
-```
-
-仅对你信任来源的应用使用此命令。macOS 14 及更早版本也可以右键（Control+点击）Quil →「打开」→「打开」。
-
-如果提示「已损坏，无法打开」，同样是隔离标记导致，用上面任一方法处理即可，不是文件真的损坏。
+未签名预览包不等于正式受信任版本，企业设备可能禁止用户自行放行。当前三平台 CI 不代表 Windows 10、macOS 12 等旧系统的兼容性已经验收。
 
 ## Windows 安装
 
@@ -45,7 +39,7 @@ chmod +x Quil-*-linux-x64.AppImage
 ./Quil-*-linux-x64.AppImage
 ```
 
-AppImage 依赖 FUSE。Ubuntu 22.04+ 若报 FUSE 错误，先 `sudo apt install libfuse2`；或改用免 FUSE 方式运行：`./Quil-*-linux-x64.AppImage --appimage-extract-and-run`。
+AppImage 依赖 FUSE。若报 FUSE 错误，可按发行版安装 FUSE 2 兼容库，或使用免 FUSE 方式运行：`./Quil-*-linux-x64.AppImage --appimage-extract-and-run`。
 
 ## 数据位置
 

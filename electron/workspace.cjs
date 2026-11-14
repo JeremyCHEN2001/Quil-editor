@@ -1,7 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const markdown = /\.(md|markdown|mdown|txt)$/i;
+const markdown = /\.(md|markdown|mdown|txt|json)$/i;
 const types = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -59,7 +59,7 @@ class Workspace {
   }
   async document(relative) {
     const file = await this.resolve(relative);
-    if (!markdown.test(file)) throw Error("仅支持 Markdown 或文本文件");
+    if (!markdown.test(file)) throw Error("仅支持 Markdown、TXT 或 JSON 文件");
     return file;
   }
   async image(src, currentPath) {

@@ -1,19 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Quil</title>
   <defs>
-    <linearGradient id="quil-bg" x1="0" y1="88" x2="0" y2="936" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#5a7667"/>
-      <stop offset="0.5" stop-color="#4b6758"/>
-      <stop offset="1" stop-color="#405a4c"/>
+    <linearGradient id="green" x1="0" y1="74" x2="0" y2="950" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#537665"/><stop offset=".48" stop-color="#426553"/><stop offset="1" stop-color="#355644"/>
     </linearGradient>
-    <radialGradient id="quil-sheen" cx="0.5" cy="0.1" r="0.6">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.14"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    <radialGradient id="light" cx=".48" cy="0" r=".85">
+      <stop stop-color="#c2d2bb" stop-opacity=".25"/><stop offset="1" stop-color="#c2d2bb" stop-opacity="0"/>
     </radialGradient>
   </defs>
-  <rect x="88" y="88" width="848" height="848" rx="190" fill="url(#quil-bg)"/>
-  <rect x="88" y="88" width="848" height="848" rx="190" fill="url(#quil-sheen)"/>
-  <path fill="#ffffff" fill-rule="evenodd" d="M 278 472 a 242 257 0 1 1 484 0 a 242 257 0 1 1 -484 0 Z M 368 474 a 152 191 0 1 0 304 0 a 152 191 0 1 0 -304 0 Z"/>
-  <path fill="#ffffff" fill-rule="evenodd" d="M 536 650 C 552 712 598 778 664 812 C 722 842 792 834 838 778 C 802 798 744 798 696 772 C 636 716 592 668 584 648 C 568 662 552 662 536 650 Z M 780 812 C 806 800 826 786 840 768 C 824 790 804 804 782 816 Z M 745 820 C 772 812 796 800 812 786 C 794 804 770 816 747 824 Z"/>
-  <path fill="#ffffff" d="M 830 786 C 846 776 858 762 866 746 C 858 766 846 780 832 790 Z"/>
-  <path fill="#ffffff" d="M 812 806 C 830 800 846 790 856 778 C 844 794 828 804 814 810 Z"/>
+  <rect x="88" y="74" width="848" height="876" rx="180" fill="url(#green)"/>
+  <rect x="88" y="74" width="848" height="876" rx="180" fill="url(#light)"/>
+  <!-- Outlines redrawn from logo.png: tilted, variable-weight oval and brush tail. -->
+  <path fill="#fffefa" fill-rule="evenodd" d="M 551 217 C 693 212 772 312 770 458 C 770 611 698 706 581 733 C 558 742 532 746 491 744 C 345 741 277 652 278 517 C 279 362 397 219 551 217 Z M 546 250 C 448 258 380 374 371 510 C 361 632 410 717 491 719 C 597 724 663 610 678 491 C 694 369 671 242 546 250 Z"/>
+  <path fill="#fffefa" d="M 476 728 C 500 727 546 714 566 721 C 604 754 632 785 671 799 C 712 816 757 799 786 783 C 778 790 764 799 751 805 C 778 796 802 781 813 756 C 806 779 783 799 749 814 L 724 822 C 745 819 765 811 780 802 C 762 818 739 828 709 834 C 730 832 753 825 769 816 C 754 830 726 842 695 847 C 724 845 745 837 761 827 C 741 844 707 852 677 853 C 617 858 582 825 543 785 C 516 757 499 743 476 742 Z"/>
 </svg>

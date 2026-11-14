@@ -1,6 +1,6 @@
 {
   "name": "quil",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "main": "electron/main.cjs",
@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@codemirror/commands": "^6.10.0",
+    "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.3.0",
     "@codemirror/language": "^6.11.0",
     "@codemirror/search": "^6.5.0",
@@ -73,7 +74,7 @@
       "buildResources": "build"
     }
   },
-  "description": "Quil — 本地优先的三模式 Markdown 桌面编辑器",
+  "description": "Quil — 本地优先的 Markdown、TXT 与 JSON 桌面编辑器",
   "author": "Quil",
   "overrides": {
     "minimatch@>=7 <11.0.1": "^11.0.1"

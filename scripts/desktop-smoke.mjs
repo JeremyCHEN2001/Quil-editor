@@ -137,6 +137,41 @@ try {
   await page.waitForFunction(
     () => document.querySelector("#preview img")?.naturalWidth === 1,
   );
+  // Native format detection, lossless TXT save and explicit JSON write-back.
+  for (const [filename, content] of [
+    ["plain.txt", "# Literal heading\n**literal** 文本"],
+    ["data.json", '{"big":12345678901234567890,"items":[1,2]}'],
+  ]) {
+    const file = path.join(workspaceDir, filename);
+    await fs.writeFile(file, content);
+    await app.evaluate(({ dialog }, target) => {
+      dialog.showOpenDialog = async () => ({
+        canceled: false,
+        filePaths: [target],
+      });
+    }, file);
+    await page.locator("#open").click();
+    await page.waitForFunction(
+      (kind) => document.querySelector("#workspace").dataset.format === kind,
+      filename.endsWith("json") ? "json" : "text",
+    );
+    assert.equal(await fs.readFile(file, "utf8"), content);
+    await page.locator("#save").click();
+    await page.waitForFunction(
+      () => !document.querySelector("#filename").textContent.startsWith("•"),
+    );
+    const saved = await fs.readFile(file, "utf8");
+    if (filename.endsWith("txt")) assert.equal(saved, content);
+    else {
+      assert.match(saved, /\n  "big": 12345678901234567890/);
+      assert.match(saved, /\n  "items": \[/);
+    }
+  }
+  await page.locator('.tree-entry[data-path="original.md"]').click();
+  await page.getByRole("radio", { name: "分屏模式" }).click();
+  await page.waitForFunction(
+    () => document.querySelector("#preview img")?.naturalWidth === 1,
+  );
   await app.close();
   app = await launch();
   const restored = await app.firstWindow();
