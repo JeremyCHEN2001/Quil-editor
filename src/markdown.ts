@@ -2,6 +2,35 @@ import MarkdownIt from "markdown-it";
 import DOMPurify from "dompurify";
 import katex from "katex";
 import "katex/dist/katex.min.css";
+// Remove remote sources before the sanitized HTML is inserted into a live document.
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.nodeName.toLowerCase() !== "img") return;
+  node.removeAttribute("srcset");
+  const src = node
+    .getAttribute("src")
+    ?.replace(/[\t\n\r]/g, "")
+    .trim();
+  if (src && /^(https?:|\/\/)/i.test(src)) {
+    node.setAttribute(
+      "data-remote-src",
+      src.startsWith("//") ? "https:" + src : src,
+    );
+    node.removeAttribute("src");
+  }
+});
+const rawBlockedTags = [
+  "style",
+  "iframe",
+  "form",
+  "input",
+  "source",
+  "picture",
+  "video",
+  "audio",
+  "svg",
+  "image",
+  "link",
+];
 const md = new MarkdownIt({ html: true, linkify: true, typographer: false });
 md.inline.ruler.before("escape", "math_inline", (state, silent) => {
   if (state.src[state.pos] !== "$" || state.src[state.pos + 1] === "$")
@@ -60,8 +89,15 @@ md.renderer.rules.fence = (tokens, index, options, env, self) =>
 for (const kind of ["html_block", "html_inline"])
   md.renderer.rules[kind] = (tokens, index) =>
     DOMPurify.sanitize(tokens[index].content, {
-      FORBID_TAGS: ["style", "iframe", "form", "input"],
-      FORBID_ATTR: ["style", "data-source-line", "data-source-end"],
+      FORBID_TAGS: rawBlockedTags,
+      FORBID_ATTR: [
+        "style",
+        "srcset",
+        "background",
+        "poster",
+        "data-source-line",
+        "data-source-end",
+      ],
     });
 md.core.ruler.push("source_lines", (state) => {
   if (!state.env.annotate) return;
@@ -124,8 +160,8 @@ export async function renderDiagrams(container: HTMLElement) {
     startOnLoad: false,
     securityLevel: "strict",
     theme: "neutral",
-    htmlLabels:false,
-    flowchart:{htmlLabels:false},
+    htmlLabels: false,
+    flowchart: { htmlLabels: false },
     suppressErrorRendering: true,
   });
   for (const el of items) {

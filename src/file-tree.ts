@@ -1,3 +1,4 @@
+import type { OpenedDocument } from "./document-session";
 export interface TreeEntry {
   name: string;
   path: string;
@@ -10,7 +11,7 @@ export interface WorkspaceBridge {
   } | null>;
   chooseWorkspace: () => Promise<{ name: string; entries: TreeEntry[] } | null>;
   listDirectory: (path: string) => Promise<TreeEntry[]>;
-  openWorkspaceFile: (path: string) => Promise<{ name: string; text: string }>;
+  openWorkspaceFile: (path: string) => Promise<OpenedDocument>;
 }
 export function setupFileTree(
   host: HTMLElement,

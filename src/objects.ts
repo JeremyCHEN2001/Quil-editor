@@ -238,7 +238,9 @@ export function setupObjects(
       };
       const src = field(
           "图片路径或 HTTPS 地址",
-          img?.getAttribute("src") || "",
+          img?.getAttribute("src") ||
+            img?.getAttribute("data-remote-src") ||
+            "",
         ),
         alt = field("替代文字", img?.getAttribute("alt") || ""),
         width = field(
@@ -293,7 +295,11 @@ export function setupObjects(
         preview.replaceChildren();
         if (src.value) {
           const image = document.createElement("img");
-          image.setAttribute("src", src.value);
+          if (/^https?:\/\//i.test(src.value))
+            image.dataset.remoteSrc = src.value;
+          else if (/^data:image\//i.test(src.value))
+            image.setAttribute("src", src.value);
+          else image.dataset.localSrc = src.value;
           image.alt = alt.value;
           if (width.value) image.width = Number(width.value);
           preview.append(image);

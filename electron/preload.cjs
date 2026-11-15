@@ -9,10 +9,16 @@ contextBridge.exposeInMainWorld("quil", {
   openWorkspaceFile: (path) => ipcRenderer.invoke("workspace:open", path),
   readImage: (src) => ipcRenderer.invoke("asset:read", src),
   importImage: (data) => ipcRenderer.invoke("asset:import", data),
+  importImages: (data, id) =>
+    ipcRenderer.invoke("asset:import-batch", data, id),
+  finishImages: (token, keep) =>
+    ipcRenderer.invoke("asset:finish-batch", token, keep),
   reset: () => ipcRenderer.invoke("document:reset"),
-  open: () => ipcRenderer.invoke("document:open"),
-  save: (text, saveAs, name) =>
-    ipcRenderer.invoke("document:save", text, saveAs, name),
+  open: (encoding) => ipcRenderer.invoke("document:open", encoding),
+  activate: (id) => ipcRenderer.invoke("document:activate", id),
+  confirmReplace: () => ipcRenderer.invoke("document:confirm-replace"),
+  save: (text, saveAs, name, id, resources) =>
+    ipcRenderer.invoke("document:save", text, saveAs, name, id, resources),
   exportFile: (content, extension) =>
     ipcRenderer.invoke("document:export", content, extension),
   onCommand: (callback) =>

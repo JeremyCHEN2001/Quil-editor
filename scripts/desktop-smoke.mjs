@@ -190,3 +190,5 @@ try {
   await app.close();
   await fs.rm(userData, { recursive: true, force: true });
 }
+
+await import("./document-regression.mjs");

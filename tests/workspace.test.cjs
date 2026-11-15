@@ -13,6 +13,7 @@ test("workspace tree, canonical path boundary, image imports and resource resolu
     await fs.mkdir(path.join(root, "chapters"), { recursive: true });
     await fs.mkdir(path.join(root, "assets"));
     await fs.writeFile(path.join(root, "note.md"), "# note");
+    await fs.writeFile(path.join(root, "page.HTM"), "<h1>HTML</h1>");
     await fs.writeFile(path.join(root, "chapters", "child.md"), "# child");
     await fs.writeFile(
       path.join(root, "assets", "空 格.png"),
@@ -27,7 +28,11 @@ test("workspace tree, canonical path boundary, image imports and resource resolu
     const tree = await workspace.choose(root);
     assert.deepEqual(
       tree.entries.map((e) => e.name),
-      ["assets", "chapters", "note.md"],
+      ["assets", "chapters", "note.md", "page.HTM"],
+    );
+    assert.equal(
+      await workspace.document("page.HTM"),
+      path.join(await fs.realpath(root), "page.HTM"),
     );
     assert.equal(
       (await workspace.list("chapters"))[0].path,

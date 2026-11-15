@@ -1,5 +1,6 @@
-export type FileKind = "markdown" | "text" | "json";
+export type FileKind = "markdown" | "text" | "json" | "html";
 export function fileKind(name: string): FileKind {
+  if (/\.html?$/i.test(name)) return "html";
   return /\.json$/i.test(name)
     ? "json"
     : /\.txt$/i.test(name)
@@ -8,6 +9,7 @@ export function fileKind(name: string): FileKind {
 }
 // Validate without round-tripping values: preserve large integers, exponents and duplicate keys.
 export function prettyJson(source: string) {
+  if (source.length > 4_000_000) throw Error("JSON 超出格式化大小上限");
   JSON.parse(source);
   const tokens =
     source.match(/"(?:\\.|[^"\\])*"|[^\s"{}\[\],:]+|[{}\[\],:]/g) || [];
@@ -17,10 +19,12 @@ export function prettyJson(source: string) {
     result += "\n" + "  ".repeat(depth);
   };
   for (let i = 0; i < tokens.length; i++) {
+    if (result.length > 8_000_000) throw Error("格式化结果超过 800 万字符");
     const t = tokens[i];
     if (t === "{" || t === "[") {
       result += t;
       depth++;
+      if (depth > 256) throw Error("JSON 嵌套超过 256 层");
       if (tokens[i + 1] !== "}" && tokens[i + 1] !== "]") newline();
     } else if (t === "}" || t === "]") {
       depth--;
@@ -32,9 +36,12 @@ export function prettyJson(source: string) {
     } else if (t === ":") result += ": ";
     else result += t;
   }
+  if (result.length > 8_000_000) throw Error("格式化结果超过 800 万字符");
   return result;
 }
 export function jsonError(source: string) {
+  if (source.length > 4_000_000) return null;
+
   try {
     JSON.parse(source);
     return "";

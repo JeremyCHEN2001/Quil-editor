@@ -1,7 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const markdown = /\.(md|markdown|mdown|txt|json)$/i;
+const documentExtension = /\.(md|markdown|mdown|txt|json|html?)$/i;
 const types = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -41,7 +41,7 @@ class Workspace {
           !e.name.startsWith(".") &&
           !["node_modules", "dist", "release"].includes(e.name) &&
           !e.isSymbolicLink() &&
-          (e.isDirectory() || markdown.test(e.name)),
+          (e.isDirectory() || documentExtension.test(e.name)),
       )
       .sort(
         (a, b) =>
@@ -59,10 +59,11 @@ class Workspace {
   }
   async document(relative) {
     const file = await this.resolve(relative);
-    if (!markdown.test(file)) throw Error("仅支持 Markdown、TXT 或 JSON 文件");
+    if (!documentExtension.test(file))
+      throw Error("仅支持 Markdown、TXT、JSON 或 HTML 文件");
     return file;
   }
-  async image(src, currentPath) {
+  async resolveImage(src, currentPath) {
     if (
       !currentPath ||
       typeof src !== "string" ||
@@ -89,6 +90,10 @@ class Workspace {
     if (!mime) throw Error("不支持的图片格式");
     if ((await fs.stat(file)).size > 20 * 1024 * 1024)
       throw Error("图片超过 20MB");
+    return { file, mime };
+  }
+  async image(src, currentPath) {
+    const { file, mime } = await this.resolveImage(src, currentPath);
     return `data:${mime};base64,${(await fs.readFile(file)).toString("base64")}`;
   }
   async importImage(data, currentPath) {

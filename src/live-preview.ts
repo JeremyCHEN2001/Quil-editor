@@ -1,3 +1,4 @@
+import type { Text } from "@codemirror/state";
 import { StateField, StateEffect } from "@codemirror/state";
 import {
   Decoration,
@@ -106,6 +107,7 @@ class RenderedBlock extends WidgetType {
     return false;
   }
 }
+const parsedBlocks = new WeakMap<Text, ReturnType<typeof blocks>>();
 export const livePreview = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, tr) {
@@ -119,7 +121,12 @@ export const livePreview = StateField.define<DecorationSet>({
     const doc = tr.state.doc,
       selection = tr.state.selection;
     const ranges = [];
-    for (const block of blocks(doc.toString())) {
+    let currentBlocks = parsedBlocks.get(doc);
+    if (!currentBlocks) {
+      currentBlocks = blocks(doc.toString());
+      parsedBlocks.set(doc, currentBlocks);
+    }
+    for (const block of currentBlocks) {
       const from = doc.line(Math.min(block.fromLine + 1, doc.lines)).from,
         to =
           block.toLine < doc.lines

@@ -71,7 +71,7 @@ test("JSON paste autoformats, invalid JSON stays intact, undo is available", asy
   expect(
     await page.evaluate(() => (window as any).__quil.view.state.doc.toString()),
   ).toBe("{bad json");
-  await expect(page.locator("#format-status")).toHaveText("JSON · 语法有误");
+  await expect(page.locator("#format-status")).toContainText("JSON · 语法有误");
 });
 test("format switch retains document and disables Markdown tools", async ({
   page,
@@ -89,4 +89,32 @@ test("format switch retains document and disables Markdown tools", async ({
   ).toBe(before);
   await page.locator("#file-kind").selectOption("markdown");
   await expect(page.locator("#heading-picker")).toBeEnabled();
+});
+
+test("deep JSON stays intact and JSON syntax diagnostics navigate to the error", async ({
+  page,
+}) => {
+  const deeplyNested = "[".repeat(1500) + "0" + "]".repeat(1500);
+  await page.evaluate(
+    (text) => (window as any).__quil.locationReloadDocument(text, "deep.json"),
+    deeplyNested,
+  );
+  expect(
+    await page.evaluate(() => (window as any).__quil.view.state.doc.toString()),
+  ).toBe(deeplyNested);
+  await page.locator("#format-json").click();
+  await expect(page.locator("#toast")).toContainText("超过 256 层");
+  await page.evaluate(() =>
+    (window as any).__quil.locationReloadDocument(
+      '{\n  "foo": ?\n}',
+      "bad.json",
+    ),
+  );
+  await expect(page.locator("#format-status")).toContainText("2:10");
+  await page.locator("#format-status").click();
+  expect(
+    await page.evaluate(
+      () => (window as any).__quil.view.state.selection.main.head,
+    ),
+  ).toBe(11);
 });

@@ -1,3 +1,4 @@
+import type { Draft } from "./document-session";
 import type { Mode } from "./live-preview";
 export interface Settings {
   mode: Mode;
@@ -44,7 +45,7 @@ export function store(key: string, value: unknown) {
     return false;
   }
 }
-export function readDraft(): { text: string; name: string } | null {
+export function readDraft(): Draft | null {
   try {
     const v = JSON.parse(localStorage.getItem("quil.draft") || "null");
     return v && typeof v.text === "string" && typeof v.name === "string"

@@ -167,3 +167,40 @@ test("mode roundtrips preserve scroll inside multi-line tables", async ({
   // Native font metrics can shift a fractional source line after several mode changes.
   expect(Math.abs(initial - final)).toBeLessThanOrEqual(1.25);
 });
+
+test("remote images require document consent and missing images warn before HTML export", async ({
+  page,
+}) => {
+  let fetched = 0;
+  await page.route("https://quil-audit.invalid/**", async (route) => {
+    fetched++;
+    await route.abort();
+  });
+  await page.evaluate(() => {
+    const q = (window as any).__quil;
+    q.locationReloadDocument(
+      '# Images\n\n![remote](https://quil-audit.invalid/pixel.png)\n\n![missing](missing.png)\n\n<img src=" https://quil-audit.invalid/raw.png " alt="raw">',
+      "pictures.md",
+    );
+    q.setMode("split");
+  });
+  await expect(page.locator("#preview img").first()).toHaveAttribute(
+    "data-remote-src",
+    /quil-audit/,
+  );
+  await expect(page.locator("#preview img[alt=raw]")).toHaveAttribute(
+    "data-remote-src",
+    "https://quil-audit.invalid/raw.png",
+  );
+  expect(fetched).toBe(0);
+  await page.locator("#more").click();
+  await page.locator("#remote-images").check();
+  await expect.poll(() => fetched).toBeGreaterThan(0);
+  let warning = "";
+  page.once("dialog", async (dialog) => {
+    warning = dialog.message();
+    await dialog.dismiss();
+  });
+  await page.locator("#export-html").click();
+  await expect.poll(() => warning).toContain("missing.png");
+});

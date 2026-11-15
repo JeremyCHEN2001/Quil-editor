@@ -1,6 +1,8 @@
 import { fileKind, prettyJson, jsonError, plainHtml } from "./formats";
+import { html } from "@codemirror/lang-html";
+import { htmlImageSources, renderHtmlPreview } from "./html-preview";
 import { json } from "@codemirror/lang-json";
-import { foldGutter, bracketMatching } from "@codemirror/language";
+import { foldGutter, bracketMatching, syntaxTree } from "@codemirror/language";
 import { patchPreview } from "./incremental-preview";
 import { EditorState, Compartment } from "@codemirror/state";
 import {
@@ -35,24 +37,46 @@ import { renderMarkdown, renderDiagrams, markdownFormat } from "./markdown";
 import { readSettings, readDraft, store } from "./storage";
 import { sample } from "./sample";
 import "./style.css";
-import { configureAssets, resetAssets, hydrateImages } from "./assets";
+import {
+  configureAssets,
+  resetAssets,
+  hydrateImages,
+  localImageSources,
+  readLocalImage,
+  setRemoteImages,
+} from "./assets";
 import { setupFormatting } from "./formatting";
 import { setupObjects } from "./objects";
 import { setupFileTree, type WorkspaceBridge } from "./file-tree";
 import { setupScrollSync, sourcePosition, sourceTop } from "./scroll-sync";
+import {
+  confirmReplacement,
+  type Draft,
+  type OpenedDocument,
+  type TextFormat,
+} from "./document-session";
 interface Desktop extends WorkspaceBridge {
-  readRecovery: () => Promise<{ text: string; name: string } | null>;
-  writeRecovery: (record: { text: string; name: string }) => Promise<boolean>;
+  readRecovery: () => Promise<Draft | null>;
+  writeRecovery: (record: Draft) => Promise<boolean>;
   closeReady: () => Promise<void>;
   readImage: (src: string) => Promise<string>;
   importImage: (data: string) => Promise<string>;
-  reset: () => Promise<void>;
-  open: () => Promise<{ text: string; name: string } | null>;
+  importImages: (
+    data: string[],
+    id?: string,
+  ) => Promise<{ token: string; sources: string[] }>;
+  finishImages: (token: string, keep: boolean) => Promise<void>;
+  reset: () => Promise<string>;
+  open: (encoding?: string) => Promise<OpenedDocument | null>;
+  activate: (id: string) => Promise<void>;
+  confirmReplace: () => Promise<number>;
   save: (
     text: string,
     saveAs: boolean,
-    name?: string,
-  ) => Promise<{ name: string } | null>;
+    name: string,
+    id?: string,
+    resources?: string[],
+  ) => Promise<{ name: string; format: TextFormat } | null>;
   exportFile: (content: string, extension: string) => Promise<boolean>;
   onCommand: (cb: (command: string) => void) => void;
 }
@@ -65,13 +89,30 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
   document.querySelector<T>(selector)!;
 configureAssets(window.quil?.readImage);
 const settings = readSettings();
-const draft = window.quil
+const draft: Draft | null = window.quil
   ? ((await window.quil.readRecovery().catch(() => null)) ?? readDraft())
   : readDraft();
-if (!draft && window.quil) await window.quil.reset();
+let sessionId = draft?.sessionId;
+if (!sessionId && window.quil) sessionId = await window.quil.reset();
+let textFormat = draft?.format;
+let replacing = false;
 let name = draft?.name || "开始写作.md";
+let htmlMode: "split" | "source" = "split";
+let htmlPreviewRevision = 0;
+const currentMode = () =>
+  fileKind(name) === "html" ? htmlMode : settings.mode;
+function availableModes(): Mode[] {
+  switch (fileKind(name)) {
+    case "markdown":
+      return ["focus", "split", "source"];
+    case "html":
+      return ["split", "source"];
+    default:
+      return ["source"];
+  }
+}
 let active = true,
-  dirty = false,
+  dirty = draft?.dirty ?? !!draft,
   previewTimer = 0,
   draftTimer = 0,
   outlineTimer = 0,
@@ -80,32 +121,65 @@ let active = true,
 const icons = { sidebar: "▤", focus: "▱", split: "◫", source: "‹›" };
 $("#app").innerHTML =
   `<header class="titlebar"><div class="brand"><img class="brand-mark brand-icon" src="./favicon.svg" alt="Quil"> Quil <span class="version">一个安静的写作空间</span></div><div id="filename"></div><button id="save" class="quiet">保存 <kbd>⌘ S</kbd></button></header>
-<div class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON 文件">打开</button><span class="tool-separator"></span><button data-format="heading" title="标题">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button></div></div>
-<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT 或 JSON，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span>实时预览 · 只读</span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
-<footer><div><span class="local-dot"></span><span id="save-status">已在本地恢复</span></div><div><span id="position"></span><span id="word-count"></span><span id="format-status">Markdown</span><span>UTF-8</span></div></footer>
-<div id="menu" hidden><div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json" hidden>`;
+<div class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON / HTML 文件">打开</button><span class="tool-separator"></span><button data-format="heading" title="标题">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button></div></div>
+<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT、JSON 或 HTML，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span id="preview-label">实时预览 · 只读</span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
+<footer><div><span class="local-dot"></span><span id="save-status">已在本地恢复</span></div><div><span id="position"></span><span id="word-count"></span><button type="button" id="format-status" disabled>Markdown</button><span id="encoding-status">UTF-8</span></div></footer>
+<div id="menu" hidden><div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><label><input type="checkbox" id="remote-images">加载当前文档的 HTTPS 图片</label><button id="save-as">另存为…</button><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json,.html,.htm" hidden>`;
 const languageConfig = new Compartment();
 const lineConfig = new Compartment(),
   readonlyConfig = new Compartment();
-function languageExtensions() {
-  return fileKind(name) === "json"
-    ? [json(), foldGutter(), bracketMatching()]
-    : fileKind(name) === "markdown"
-      ? [markdown(), keymap.of(markdownKeymap)]
-      : [];
+function languageExtensions(filename = name) {
+  switch (fileKind(filename)) {
+    case "html":
+      return [html({ autoCloseTags: false }), foldGutter(), bracketMatching()];
+    case "json":
+      return [json(), foldGutter(), bracketMatching()];
+    case "markdown":
+      return [markdown(), keymap.of(markdownKeymap)];
+    default:
+      return [];
+  }
 }
 function configureFormat() {
   const kind = fileKind(name);
   $("#workspace").dataset.format = kind;
-  $("#editor-label").innerHTML = `${kind === "text" ? "TXT" : kind.toUpperCase()} <span>可编辑</span>`;
-  $("#format-status").title = "";
+  $("#editor-label").innerHTML =
+    `${kind === "text" ? "TXT" : kind.toUpperCase()} <span>可编辑</span>`;
+  const status = $<HTMLButtonElement>("#format-status");
+  status.title = "";
+  status.disabled = true;
+  diagnosedDocument = undefined;
   $("#format-status").textContent =
-    kind === "markdown" ? "Markdown" : kind === "text" ? "纯文本" : "JSON";
+    kind === "markdown"
+      ? "Markdown"
+      : kind === "text"
+        ? "纯文本"
+        : kind.toUpperCase();
   document
     .querySelectorAll<HTMLButtonElement>(
-      "[data-mode],[data-format],#heading-picker,#insert-table,#insert-image",
+      "button[data-format],#heading-picker,#insert-table,#insert-image",
     )
     .forEach((b) => (b.disabled = kind !== "markdown" || !active));
+  const modes = availableModes();
+  document
+    .querySelectorAll<HTMLButtonElement>("button[data-mode]")
+    .forEach((button) => {
+      button.disabled =
+        !active ||
+        (kind === "html"
+          ? button.dataset.mode === "focus"
+          : kind !== "markdown");
+      button.hidden =
+        kind === "html" && !modes.includes(button.dataset.mode as Mode);
+    });
+  $("#preview-label").textContent =
+    kind === "html" ? "静态预览" : "实时预览 · 只读";
+  $("#export-md").hidden = kind === "html";
+  $("#export-html").hidden = kind === "html";
+  $("#print").textContent =
+    kind === "html" ? "打印源码 / 导出 PDF" : "打印 / 导出 PDF";
+  $<HTMLInputElement>("#remote-images").closest("label")!.hidden =
+    kind === "html";
   const select = document.querySelector<HTMLSelectElement>("#file-kind");
   if (select) select.value = kind;
   $("#export-md").textContent =
@@ -131,13 +205,18 @@ function formatJsonDocument(notify = true) {
         userEvent: "input.format",
       });
   } catch (e) {
-    if (notify) toast("JSON 语法有误，保留原文：" + String(e));
+    if (notify)
+      toast(
+        "无法格式化 JSON，已保留原文：" +
+          (e instanceof Error ? e.message : String(e)),
+      );
   }
 }
-function createState(doc: string) {
+function createState(text: string, filename = name) {
+  const normalized = text.replace(/\r\n?/g, "\n");
   return EditorState.create({
-    doc,
-    selection: { anchor: doc.length },
+    doc: normalized,
+    selection: { anchor: normalized.length },
     extensions: [
       EditorState.phrases.of({
         Find: "查找",
@@ -154,7 +233,10 @@ function createState(doc: string) {
         "No matches": "无匹配结果",
       }),
       history(),
-      languageConfig.of(languageExtensions()),
+      EditorState.transactionFilter.of((transaction) =>
+        replacing && transaction.docChanged ? [] : transaction,
+      ),
+      languageConfig.of(languageExtensions(filename)),
       syntaxHighlighting(defaultHighlightStyle),
       drawSelection(),
       highlightActiveLine(),
@@ -200,7 +282,14 @@ function createState(doc: string) {
           clearTimeout(outlineTimer);
           outlineTimer = window.setTimeout(updateOutline, 150);
         }
-        if (!update.docChanged && settings.mode === "split")
+        if (
+          !update.docChanged &&
+          fileKind(name) === "markdown" &&
+          currentMode() === "split" &&
+          (searchPanelOpen(update.startState) !==
+            searchPanelOpen(update.state) ||
+            !getSearchQuery(update.startState).eq(getSearchQuery(update.state)))
+        )
           queueMicrotask(highlightPreviewSearch);
         if (update.docChanged || update.selectionSet) {
           updateStatus();
@@ -243,16 +332,33 @@ function toast(message: string) {
   $("#toast").classList.add("visible");
   setTimeout(() => $("#toast").classList.remove("visible"), 3500);
 }
-async function saveDraft() {
-  if (!active) return true;
-  const record = { text: view.state.doc.toString(), name };
-  const ok = window.quil
-    ? await window.quil.writeRecovery(record).catch(() => false)
-    : store("quil.draft", record);
-  $("#save-status").textContent = ok
-    ? "草稿已保存在此设备"
-    : "本地存储不可用，请手动保存";
-  return ok;
+let pendingDraft: Draft | undefined;
+let draftWrite: Promise<boolean> | undefined;
+function saveDraft() {
+  if (!active) return Promise.resolve(true);
+  pendingDraft = { text: view.state.doc.toString(), name, dirty, sessionId };
+  if (!draftWrite) draftWrite = Promise.resolve().then(flushDrafts);
+  return draftWrite;
+}
+async function flushDrafts() {
+  let ok = true;
+  try {
+    while (pendingDraft) {
+      const record = pendingDraft;
+      pendingDraft = undefined;
+      ok = window.quil
+        ? await window.quil.writeRecovery(record).catch(() => false)
+        : store("quil.draft", record);
+      if (record.sessionId === sessionId && !pendingDraft) {
+        $("#save-status").textContent = ok
+          ? "草稿已保存在此设备"
+          : "本地存储不可用，请手动保存";
+      }
+    }
+    return ok;
+  } finally {
+    draftWrite = undefined;
+  }
 }
 function persist() {
   if (!store("quil.settings", settings))
@@ -265,14 +371,59 @@ function updateTitle() {
   $("#document-name").textContent = name;
   document.title = `${name} — Quil`;
 }
-function updateStatus() {
-  if (fileKind(name) === "json") {
-    const error = jsonError(view.state.doc.toString());
-    $("#format-status").textContent = error
-      ? "JSON · 语法有误"
-      : "JSON · 有效";
-    $("#format-status").title = error;
+let diagnosedDocument: typeof view.state.doc | undefined;
+let diagnostic: { message: string; position: number } | null = null;
+function updateJsonStatus() {
+  if (diagnosedDocument === view.state.doc) return;
+  diagnosedDocument = view.state.doc;
+  const status = $<HTMLButtonElement>("#format-status");
+  const doc = view.state.doc;
+  const error = doc.length > 4_000_000 ? null : jsonError(doc.toString());
+  status.disabled = !error;
+  diagnostic = null;
+  if (!error) {
+    status.textContent =
+      error === null ? "JSON · 文件过大，未校验" : "JSON · 有效";
+    status.title = "";
+    return;
   }
+  let parsedPosition: number | undefined;
+  syntaxTree(view.state).iterate({
+    enter(node) {
+      if (parsedPosition !== undefined) return false;
+      if (node.type.isError) parsedPosition = node.from;
+    },
+  });
+  const position = Math.min(
+    doc.length,
+    Number(/position (\d+)/i.exec(error)?.[1] ?? parsedPosition ?? doc.length),
+  );
+  const line = doc.lineAt(position);
+  diagnostic = { message: error, position };
+  status.textContent = `JSON · 语法有误 · ${line.number}:${position - line.from + 1}`;
+  status.title = error + " · 点击定位";
+}
+$("#format-status").onclick = () => {
+  if (!diagnostic || fileKind(name) !== "json") return;
+  view.dispatch({
+    selection: { anchor: diagnostic.position },
+    scrollIntoView: true,
+  });
+  view.focus();
+  toast(diagnostic.message);
+};
+function updateStatus() {
+  $("#encoding-status").textContent = [
+    textFormat?.encoding || "UTF-8",
+    textFormat?.mixed
+      ? "混合换行"
+      : textFormat?.newline === "\r\n"
+        ? "CRLF"
+        : textFormat?.newline === "\r"
+          ? "CR"
+          : "LF",
+  ].join(" · ");
+  if (fileKind(name) === "json") updateJsonStatus();
   const line = view.state.doc.lineAt(view.state.selection.main.head);
   const picker = document.querySelector<HTMLButtonElement>("#heading-picker");
   if (picker) {
@@ -317,15 +468,37 @@ function updateOutline() {
 }
 function schedulePreview() {
   clearTimeout(previewTimer);
-  if (settings.mode !== "split" || !active) return;
+  htmlPreviewRevision++;
+  if (currentMode() !== "split" || !active) return;
   const large = view.state.doc.length > 500000;
   if (large) $("#save-status").textContent = "大文档预览可能延迟";
   previewTimer = window.setTimeout(updatePreview, large ? 300 : 55);
 }
 function updatePreview() {
-  if (fileKind(name) !== "markdown") return;
-  if (settings.mode !== "split" || !active) return;
+  if (currentMode() !== "split" || !active) return;
   const preview = $("#preview");
+  if (fileKind(name) === "html") {
+    const revision = ++htmlPreviewRevision;
+    const isCurrent = () => active && revision === htmlPreviewRevision;
+    let frame = preview.querySelector<HTMLIFrameElement>("iframe");
+    if (!frame) {
+      frame = document.createElement("iframe");
+      frame.title = "HTML 静态预览";
+      frame.setAttribute("sandbox", "");
+      preview.replaceChildren(frame);
+    }
+    const target = frame;
+    void renderHtmlPreview(view.state.doc.toString(), readLocalImage, isCurrent)
+      .then((output) => {
+        if (output !== undefined && isCurrent()) target.srcdoc = output;
+      })
+      .catch(() => {
+        if (isCurrent()) toast("HTML 预览失败，请检查文档结构。");
+      });
+    return;
+  }
+  if (fileKind(name) !== "markdown") return;
+  preview.querySelector("iframe")?.remove();
   patchPreview(preview, renderMarkdown(view.state.doc.toString(), true));
   void Promise.all([renderDiagrams(preview), hydrateImages(preview)]).then(() =>
     scrollSync.refresh(),
@@ -335,10 +508,11 @@ function updatePreview() {
 }
 function highlightPreviewSearch() {
   const preview = $("#preview");
-  for (const mark of preview.querySelectorAll("mark.search-hit")) {
+  const marks = preview.querySelectorAll("mark.search-hit");
+  for (const mark of marks) {
     mark.replaceWith(document.createTextNode(mark.textContent || ""));
   }
-  preview.normalize();
+  if (marks.length) preview.normalize();
   if (!searchPanelOpen(view.state)) return;
   const query = getSearchQuery(view.state);
   if (!query.search || !query.valid) return;
@@ -372,7 +546,9 @@ function highlightPreviewSearch() {
 let modeEpoch = 0;
 function setMode(mode: Mode) {
   if (!active) return;
-  if (fileKind(name) !== "markdown") mode = "source";
+  const kind = fileKind(name);
+  const modes = availableModes();
+  if (!modes.includes(mode)) mode = modes[0];
   if (view.composing) {
     queuedMode = mode;
     view.contentDOM.blur();
@@ -381,7 +557,8 @@ function setMode(mode: Mode) {
   scrollSync.suspend();
   const epoch = ++modeEpoch;
   const anchor = sourcePosition(view);
-  settings.mode = mode;
+  if (kind === "html") htmlMode = mode === "split" ? "split" : "source";
+  else settings.mode = mode;
   $("#workspace").dataset.mode = mode;
   view.dispatch({
     effects: [
@@ -391,14 +568,17 @@ function setMode(mode: Mode) {
       ),
     ],
   });
-  document.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) => {
-    const selected = b.dataset.mode === mode;
-    b.setAttribute("aria-checked", String(selected));
-    b.tabIndex = selected ? 0 : -1;
-  });
-  $("#sync-label").hidden = mode !== "split";
+  document
+    .querySelectorAll<HTMLButtonElement>("button[data-mode]")
+    .forEach((b) => {
+      const selected = b.dataset.mode === mode;
+      b.setAttribute("aria-checked", String(selected));
+      b.tabIndex = selected ? 0 : -1;
+    });
+  $("#sync-label").hidden = mode !== "split" || kind !== "markdown";
   $("#editor-label").hidden = mode === "focus";
   clearTimeout(previewTimer);
+  htmlPreviewRevision++;
   if (mode === "split") updatePreview();
   else $("#preview").replaceChildren();
   requestAnimationFrame(() => {
@@ -414,17 +594,14 @@ function setMode(mode: Mode) {
     requestAnimationFrame(() => {
       if (epoch !== modeEpoch) return;
       view.scrollDOM.scrollTop = sourceTop(view, anchor);
-      if (mode === "split") scrollSync.refresh();
+      if (mode === "split" && kind === "markdown") scrollSync.refresh();
     });
   });
   persist();
 }
 function cycle() {
-  setMode(
-    (["focus", "split", "source"] as Mode[])[
-      (["focus", "split", "source"].indexOf(settings.mode) + 1) % 3
-    ],
-  );
+  const modes = availableModes();
+  setMode(modes[(modes.indexOf(currentMode()) + 1) % modes.length]);
 }
 function applyLayout() {
   $("#sidebar").hidden = !settings.sidebar;
@@ -469,32 +646,54 @@ function format(kind: string) {
   view.focus();
 }
 let saving = false;
-async function save(saveAs = false) {
-  if (!active || saving) return;
+async function save(saveAs = false, fromReplacement = false) {
+  if (!active || saving || (replacing && !fromReplacement)) return false;
   saving = true;
   const snapshot = view.state.doc;
   try {
     if (window.quil) {
-      const result = await window.quil.save(snapshot.toString(), saveAs, name);
-      if (!result) return;
+      const text = snapshot.toString();
+      const template = document.createElement("template");
+      if (saveAs && fileKind(name) === "markdown")
+        template.innerHTML = renderMarkdown(text);
+      const images =
+        saveAs && fileKind(name) === "html"
+          ? htmlImageSources(text)
+          : localImageSources(template.content);
+      const result = await window.quil.save(
+        text,
+        saveAs,
+        name,
+        sessionId,
+        images,
+      );
+      if (!result) return false;
+      textFormat = result.format;
       name = result.name;
       view.dispatch({
         effects: languageConfig.reconfigure(languageExtensions()),
       });
       configureFormat();
-      setMode(settings.mode);
       resetAssets();
-      view.dispatch({ effects: changeMode.of(settings.mode) });
+      setMode(currentMode());
       void hydrateImages(view.dom);
       schedulePreview();
       void fileTree.refresh();
-    } else download(view.state.doc.toString(), name, "text/markdown");
+    } else
+      download(
+        view.state.doc.toString(),
+        name,
+        fileKind(name) === "html" ? "text/html" : "text/markdown",
+      );
     dirty = view.state.doc !== snapshot;
     updateTitle();
     saveDraft();
+    updateStatus();
     toast("文档已保存");
+    return !dirty;
   } catch (error) {
     toast(`保存失败：${String(error)}`);
+    return false;
   } finally {
     saving = false;
   }
@@ -507,161 +706,272 @@ function download(text: string, filename: string, type: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function canReplace() {
-  if (saving) {
-    toast("正在保存，请稍候再切换文件。");
+async function replaceDocument(action: () => Promise<void>) {
+  if (saving || replacing) {
+    toast("请等待当前文件操作完成。");
     return false;
   }
-  return (
-    !dirty || confirm("当前内容尚未保存到文件。继续将替换当前草稿，是否继续？")
-  );
+  replacing = true;
+  try {
+    if (
+      !(await confirmReplacement(dirty, window.quil?.confirmReplace, () =>
+        save(false, true),
+      ))
+    )
+      return false;
+    await action();
+    return true;
+  } catch (error) {
+    toast(
+      `文件操作失败：${error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : String(error)}`,
+    );
+    return false;
+  } finally {
+    replacing = false;
+  }
 }
-// A new document starts a new history; mode changes never recreate the editor.
-function locationReloadDocument(text: string, filename: string) {
-  resetAssets();
-  clearTimeout(draftTimer);
-  active = true;
-  dirty = false;
+
+function prepareDocument(text: string, filename: string) {
   const originalText = text;
-  name = filename;
-  if (fileKind(name) === "json") {
+  if (fileKind(filename) === "json") {
     try {
       text = prettyJson(text);
     } catch {}
   }
-  dirty = text !== originalText;
-  view.setState(createState(text));
+  return { state: createState(text, filename), changed: text !== originalText };
+}
+
+async function activateDocument(doc: OpenedDocument) {
+  const prepared = prepareDocument(doc.text, doc.name);
+  await window.quil!.activate(doc.sessionId);
+  sessionId = doc.sessionId;
+  textFormat = doc.format;
+  locationReloadDocument(doc.text, doc.name, prepared);
+}
+
+// Opening a document starts new history. Mode changes keep the existing state.
+function locationReloadDocument(
+  text: string,
+  filename: string,
+  prepared = prepareDocument(text, filename),
+) {
+  resetAssets();
+  setRemoteImages(false);
+  $<HTMLInputElement>("#remote-images").checked = false;
+  clearTimeout(draftTimer);
+  active = true;
+  dirty = prepared.changed;
+  name = filename;
+  htmlMode = "split";
+  $("#preview").replaceChildren();
+  view.setState(prepared.state);
   $("#empty").hidden = true;
   document
     .querySelectorAll<HTMLButtonElement>(
-      "[data-mode],[data-format],#save,#search,#export-md,#export-html,#print,#cycle",
+      "button[data-mode],button[data-format],#save,#search,#export-md,#export-html,#print,#cycle",
     )
     .forEach((b) => (b.disabled = false));
   locked = false;
   $<HTMLInputElement>("#readonly").checked = false;
   configureFormat();
-  setMode(settings.mode);
+  setMode(currentMode());
   updateTitle();
   updateOutline();
   updateStatus();
   saveDraft();
   view.focus();
 }
-async function open() {
-  if (!canReplace()) return;
-  try {
-    if (window.quil) {
-      const doc = await window.quil.open();
-      if (doc) locationReloadDocument(doc.text, doc.name);
-    } else $("#file-input").click();
-  } catch (e) {
-    toast(`打开失败：${String(e)}`);
-  }
-}
-async function newDocument() {
-  if (!canReplace()) return;
-  await window.quil?.reset();
-  locationReloadDocument("", "未命名.md");
-}
-async function exportFile(extension: string) {
-  if (extension === "md" && fileKind(name) !== "markdown") {
-    download(view.state.doc.toString(), name, "text/plain");
+async function open(encoding?: string) {
+  if (!window.quil) {
+    $("#file-input").click();
     return;
   }
+  await replaceDocument(async () => {
+    const doc = await window.quil!.open(encoding);
+    if (doc) await activateDocument(doc);
+  });
+}
+async function newDocument() {
+  await replaceDocument(async () => {
+    sessionId = await window.quil?.reset();
+    textFormat = undefined;
+    locationReloadDocument("", "未命名.md");
+  });
+}
+async function renderOutput(root: HTMLElement) {
+  const text = view.state.doc.toString();
+  root.innerHTML =
+    fileKind(name) === "markdown" ? renderMarkdown(text) : plainHtml(text);
+  const [, issues] = await Promise.all([
+    renderDiagrams(root),
+    hydrateImages(root),
+  ]);
+  if (!issues.length) return true;
+  const names = issues.slice(0, 5).join("\n");
+  return confirm(
+    `有 ${issues.length} 张图片未加载，将以占位内容输出。是否继续？\n${names}`,
+  );
+}
+async function exportFile(extension: string) {
   if (!active) return;
   const text = view.state.doc.toString();
-  const exportRoot = document.createElement("div");
-  exportRoot.hidden = true;
-  exportRoot.innerHTML =
-    fileKind(name) === "markdown" ? renderMarkdown(text) : plainHtml(text);
-  document.body.append(exportRoot);
-  try {
-    await Promise.all([renderDiagrams(exportRoot), hydrateImages(exportRoot)]);
-    for (const formula of exportRoot.querySelectorAll(".katex")) {
-      const math = formula.querySelector("math");
-      if (math) formula.replaceWith(math.cloneNode(true));
-    }
-  } finally {
-    exportRoot.remove();
+  if (extension === "md" && fileKind(name) !== "markdown") {
+    download(
+      text,
+      name,
+      fileKind(name) === "json" ? "application/json" : "text/plain",
+    );
+    return;
   }
-  const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'"><title>Quil 文档</title><style>body{max-width:780px;margin:60px auto;padding:0 24px;font:17px/1.8 system-ui;color:#30342f}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:8px}pre{white-space:pre-wrap;background:#f4f4f2;padding:20px}img{max-width:100%}</style><body>${exportRoot.innerHTML}</body></html>`;
-  const content = extension === "html" ? html : text;
   try {
-    if (window.quil) await window.quil.exportFile(content, extension);
-    else
+    let content = text;
+    if (extension === "html") {
+      const exportRoot = document.createElement("div");
+      exportRoot.hidden = true;
+      document.body.append(exportRoot);
+      try {
+        if (!(await renderOutput(exportRoot))) return;
+        for (const formula of exportRoot.querySelectorAll(".katex")) {
+          const math = formula.querySelector("math");
+          if (math) formula.replaceWith(math.cloneNode(true));
+        }
+        content = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'"><title>Quil 文档</title><style>body{max-width:780px;margin:60px auto;padding:0 24px;font:17px/1.8 system-ui;color:#30342f}table{border-collapse:collapse}td,th{border:1px solid #ddd;padding:8px}pre{white-space:pre-wrap;background:#f4f4f2;padding:20px}img{max-width:100%}</style><body>${exportRoot.innerHTML}</body></html>`;
+      } finally {
+        exportRoot.remove();
+      }
+    }
+    if (window.quil) {
+      if (!(await window.quil.exportFile(content, extension))) return;
+    } else {
       download(
         content,
         name.replace(/\.[^.]+$/, "") + "." + extension,
         extension === "html" ? "text/html" : "text/markdown",
       );
+    }
+    toast("导出完成");
   } catch (e) {
     toast(`导出失败：${String(e)}`);
   }
 }
+
+function readImageFile(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(Error("无法读取图片文件"));
+    reader.readAsDataURL(file);
+  });
+}
 function acceptImages(files: FileList | undefined, event: Event) {
-  if (locked || fileKind(name) !== "markdown" || !files?.length) return false;
+  if (
+    !active ||
+    locked ||
+    replacing ||
+    saving ||
+    fileKind(name) !== "markdown" ||
+    !files?.length
+  )
+    return false;
   const images = [...files].filter((f) =>
     ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(f.type),
   );
   if (!images.length) return false;
   event.preventDefault();
-  for (const file of images) {
-    if (file.size > 5 * 1024 * 1024) {
-      toast("图片超过 5MB，请压缩后插入。");
-      continue;
-    }
-    const reader = new FileReader();
-    const documentState = view.state.doc;
-    reader.onload = async () => {
-      if (!active || locked || view.state.doc !== documentState) {
-        toast("文档已变化，请重新插入图片。");
-        return;
-      }
-      try {
-        const src = window.quil
-          ? await window.quil.importImage(String(reader.result))
-          : String(reader.result);
-        if (view.state.doc !== documentState) return;
-        view.dispatch(
-          view.state.replaceSelection(
-            `![${file.name.replace(/[\[\]\\]/g, "")}](${src})`,
-          ),
-        );
-      } catch (e) {
-        toast(`图片插入失败：${e}`);
-      }
-    };
-    reader.readAsDataURL(file);
+  if (
+    images.length > 20 ||
+    images.some((file) => file.size > 5 * 1024 * 1024)
+  ) {
+    toast("每次最多插入 20 张图片，每张不超过 5 MB。");
+    return true;
   }
+  void insertImages(images);
   return true;
+}
+async function insertImages(images: File[]) {
+  const state = view.state;
+  const id = sessionId;
+  let token: string | undefined;
+  let inserted = false;
+  const stillCurrent = () =>
+    active &&
+    !locked &&
+    !replacing &&
+    !saving &&
+    id === sessionId &&
+    state.doc === view.state.doc &&
+    state.selection.eq(view.state.selection);
+  try {
+    const data = await Promise.all(images.map(readImageFile));
+    if (!stillCurrent()) throw Error("文档已变化，请重新插入");
+    let sources = data;
+    if (window.quil) {
+      const result = await window.quil.importImages(data, id);
+      token = result.token;
+      sources = result.sources;
+    }
+    if (!stillCurrent()) throw Error("文档已变化，请重新插入");
+    view.dispatch(
+      view.state.replaceSelection(
+        images
+          .map(
+            (file, i) =>
+              `![${file.name.replace(/[\[\]\\]/g, "")}](${sources[i]})`,
+          )
+          .join("\n"),
+      ),
+    );
+    inserted = true;
+  } catch (error) {
+    toast(`图片插入失败：${String(error)}`);
+  } finally {
+    if (token) await window.quil?.finishImages(token, inserted).catch(() => {});
+  }
 }
 const scrollSync = setupScrollSync(
   view,
   $("#preview"),
-  () => settings.mode === "split" && settings.syncScroll,
+  () =>
+    fileKind(name) === "markdown" &&
+    currentMode() === "split" &&
+    settings.syncScroll,
 );
 const kinds = document.createElement("select");
 kinds.id = "file-kind";
 kinds.setAttribute("aria-label", "文档格式");
 kinds.innerHTML =
-  '<option value="markdown">Markdown</option><option value="text">TXT</option><option value="json">JSON</option>';
+  '<option value="markdown">Markdown</option><option value="text">TXT</option><option value="json">JSON</option><option value="html">HTML</option>';
 document.querySelector(".tools")!.append(kinds);
 kinds.onchange = async () => {
-  if (!active || locked || saving) {
-    kinds.value = fileKind(name);
+  const kind = kinds.value;
+  kinds.value = fileKind(name);
+  if (!active || locked || saving || replacing || kind === fileKind(name))
     return;
+  replacing = true;
+  try {
+    sessionId = await window.quil?.reset();
+    textFormat = undefined;
+    name =
+      name.replace(/\.[^.]+$/, "") +
+      ({ markdown: ".md", text: ".txt", json: ".json", html: ".html" }[kind] ||
+        ".md");
+    dirty = true;
+    htmlMode = "split";
+    resetAssets();
+    view.dispatch({
+      effects: languageConfig.reconfigure(languageExtensions()),
+    });
+    configureFormat();
+    setMode(currentMode());
+    updateTitle();
+    updateOutline();
+    updateStatus();
+    saveDraft();
+  } catch (error) {
+    toast(`格式切换失败：${String(error)}`);
+  } finally {
+    replacing = false;
   }
-  name =
-    name.replace(/\.[^.]+$/, "") +
-    ({ markdown: ".md", text: ".txt", json: ".json" }[kinds.value] || ".md");
-  await window.quil?.reset();
-  dirty = true;
-  view.dispatch({ effects: languageConfig.reconfigure(languageExtensions()) });
-  configureFormat();
-  setMode(settings.mode);
-  updateTitle();
-  updateOutline();
-  saveDraft();
 };
 const jsonButton = document.createElement("button");
 jsonButton.id = "format-json";
@@ -682,17 +992,10 @@ $("#insert-image").onclick = () => objects.insert("image");
 const fileTree = setupFileTree(
   $("#file-tree"),
   window.quil,
-  async (entry) => {
-    if (!canReplace()) return false;
-    try {
-      const doc = await window.quil!.openWorkspaceFile(entry.path);
-      locationReloadDocument(doc.text, doc.name);
-      return true;
-    } catch (e) {
-      toast(`打开失败：${e}`);
-      return false;
-    }
-  },
+  (entry) =>
+    replaceDocument(async () => {
+      await activateDocument(await window.quil!.openWorkspaceFile(entry.path));
+    }),
   toast,
 );
 $("#preview").addEventListener("drop", (event) =>
@@ -751,35 +1054,35 @@ divider.onkeydown = (event) => {
   persist();
 };
 for (const button of document.querySelectorAll<HTMLButtonElement>(
-  "[data-mode]",
+  "button[data-mode]",
 )) {
   button.onmousedown = (e) => e.preventDefault();
   button.onclick = () => setMode(button.dataset.mode as Mode);
   button.onkeydown = (event) => {
     if (["ArrowLeft", "ArrowRight"].includes(event.key)) {
       event.preventDefault();
-      const modes: Mode[] = ["focus", "split", "source"];
+      const modes = availableModes();
       setMode(
         modes[
-          (modes.indexOf(settings.mode) +
-            (event.key === "ArrowRight" ? 1 : 2)) %
-            3
+          (modes.indexOf(currentMode()) +
+            (event.key === "ArrowRight" ? 1 : modes.length - 1)) %
+            modes.length
         ],
       );
-      $<HTMLButtonElement>(`[data-mode="${settings.mode}"]`).focus();
+      $<HTMLButtonElement>(`[data-mode="${currentMode()}"]`).focus();
     }
   };
 }
 for (const button of document.querySelectorAll<HTMLButtonElement>(
-  "[data-format]",
+  "button[data-format]",
 )) {
   button.onmousedown = (e) => e.preventDefault();
   button.onclick = () => format(button.dataset.format!);
 }
 $("#new").onclick = newDocument;
 $("#empty-new").onclick = newDocument;
-$("#open").onclick = open;
-$("#empty-open").onclick = open;
+$("#open").onclick = () => void open();
+$("#empty-open").onclick = () => void open();
 $("#save").onclick = () => void save();
 $("#search").onclick = () => {
   openSearchPanel(view);
@@ -795,43 +1098,71 @@ $("#more").onclick = () => {
 $("#cycle").onclick = cycle;
 $("#export-md").onclick = () => void exportFile("md");
 $("#export-html").onclick = () => void exportFile("html");
+$("#save-as").onclick = () => void save(true);
+$<HTMLInputElement>("#remote-images").onchange = (event) => {
+  setRemoteImages((event.target as HTMLInputElement).checked);
+  void hydrateImages(view.dom);
+  void hydrateImages($("#preview"));
+};
 $("#print").onclick = async () => {
+  if (!active) return;
   const article = document.createElement("article");
   article.id = "print-content";
   article.className = "prose";
-  article.innerHTML =
-    fileKind(name) === "markdown"
-      ? renderMarkdown(view.state.doc.toString())
-      : plainHtml(view.state.doc.toString());
   document.body.append(article);
-  await Promise.all([renderDiagrams(article), hydrateImages(article)]);
-  window.print();
-  article.remove();
+  try {
+    if (await renderOutput(article)) window.print();
+  } catch (error) {
+    toast(`打印失败：${String(error)}`);
+  } finally {
+    article.remove();
+  }
 };
 $("#close").onclick = async () => {
-  if (!canReplace()) return;
-  active = false;
-  await window.quil?.reset();
-  clearTimeout(draftTimer);
-  clearTimeout(previewTimer);
-  $("#empty").hidden = false;
-  $("#workspace").dataset.mode = "empty";
-  $("#preview").replaceChildren();
-  $("#menu").hidden = true;
-  document
-    .querySelectorAll<HTMLButtonElement>(
-      "[data-mode],[data-format],#save,#search,#export-md,#export-html,#print,#cycle",
-    )
-    .forEach((b) => (b.disabled = true));
-  $("#outline").replaceChildren();
-  updateTitle();
-  try {
-    localStorage.removeItem("quil.draft");
-  } catch {}
+  await replaceDocument(async () => {
+    sessionId = await window.quil?.reset();
+    active = false;
+    clearTimeout(draftTimer);
+    clearTimeout(previewTimer);
+    htmlPreviewRevision++;
+    $("#empty").hidden = false;
+    $("#workspace").dataset.mode = "empty";
+    $("#preview").replaceChildren();
+    $("#menu").hidden = true;
+    document
+      .querySelectorAll<HTMLButtonElement>(
+        "button[data-mode],button[data-format],#save,#search,#export-md,#export-html,#print,#cycle",
+      )
+      .forEach((b) => (b.disabled = true));
+    $("#outline").replaceChildren();
+    updateTitle();
+    try {
+      localStorage.removeItem("quil.draft");
+    } catch {}
+  });
 };
 $<HTMLInputElement>("#file-input").onchange = async (event) => {
-  const file = (event.target as HTMLInputElement).files?.[0];
-  if (file) locationReloadDocument(await file.text(), file.name);
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  await replaceDocument(async () => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const encoding =
+      bytes[0] === 255 && bytes[1] === 254
+        ? "UTF-16LE"
+        : bytes[0] === 254 && bytes[1] === 255
+          ? "UTF-16BE"
+          : "UTF-8";
+    let text;
+    try {
+      text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    } catch {
+      throw Error("无法解码文件，请先转换为 UTF-8。");
+    }
+    textFormat = undefined;
+    locationReloadDocument(text, file.name);
+  });
 };
 for (const [id, key] of [
   ["sync", "syncScroll"],
@@ -843,7 +1174,7 @@ for (const [id, key] of [
   input.checked = settings[key];
   input.onchange = () => {
     settings[key] = input.checked;
-    if (key === "showLineNumbers") setMode(settings.mode);
+    if (key === "showLineNumbers") setMode(currentMode());
     applyLayout();
     persist();
   };
@@ -883,6 +1214,8 @@ window.quil?.onCommand(async (command) => {
     return;
   }
   if (command === "save") void save();
+  if (command === "save-as") void save(true);
+  if (command === "open-legacy") void open("GB18030");
   if (command === "open") void open();
   if (command === "new") newDocument();
   if (command === "cycle") cycle();
@@ -894,7 +1227,7 @@ updateTitle();
 updateStatus();
 updateOutline();
 applyLayout();
-setMode(settings.mode);
+setMode(currentMode());
 saveDraft();
 // Stable format boundary: future formats can provide their own renderer without owning editor history.
 void markdownFormat;

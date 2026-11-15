@@ -106,6 +106,7 @@ test("settings and recovery persist, new document resets its history", async ({
   expect(
     await page.evaluate(() => (window as any).__quil.view.state.doc.toString()),
   ).toBe("Recovery text");
+  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#new").click();
   expect(
     await page.evaluate(() => (window as any).__quil.view.state.doc.toString()),
@@ -162,6 +163,17 @@ test("captures focus, split and narrow layouts", async ({ page }) => {
   await page.screenshot({ path: "test-results/quil-focus.png" });
   await page.getByRole("radio", { name: "分屏模式" }).click();
   await page.screenshot({ path: "test-results/quil-split.png" });
+  const lineOffset = await page.evaluate(() => {
+    const marker = [
+      ...document.querySelectorAll(".cm-lineNumbers .cm-gutterElement"),
+    ].find((el) => el.textContent === "1");
+    const line = document.querySelector(".cm-content .cm-line");
+    return Math.abs(
+      marker!.getBoundingClientRect().top - line!.getBoundingClientRect().top,
+    );
+  });
+  expect(lineOffset).toBeLessThanOrEqual(2);
+
   await page.setViewportSize({ width: 480, height: 800 });
   await page.screenshot({ path: "test-results/quil-narrow.png" });
   expect(

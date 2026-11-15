@@ -44,6 +44,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: npx electron-builder --win nsis --x64 --publish never --config.artifactName='Quil-${version}-win-x64.${ext}'
+      - name: Test packaged Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:QUIL_EXECUTABLE = (Resolve-Path 'release/win-unpacked/Quil.exe').Path
+          node scripts/desktop-smoke.mjs
       - name: Package Linux
         if: runner.os == 'Linux'
         shell: bash
@@ -80,7 +86,7 @@ jobs:
           body: |
             ## Quil ${{ github.ref_name }} 开发预览版
 
-            未签名、未公证的预览体验包，当前仓库私有，下载需要访问权限；也可由维护者直接分发安装包与校验和。文档与草稿默认保存在本地，远程图片会访问网络。首次打开可能被系统安全机制拦截，属预期现象，请按[安装指引](https://github.com/JeremyCHEN2001/Quil-editor/blob/main/docs/INSTALL.md)操作。
+            未签名、未公证的预览体验包，当前仓库私有，下载需要访问权限；也可由维护者直接分发安装包与校验和。文档与草稿默认保存在本地。Markdown 可按文档启用远程图片，HTML 静态预览不发起远程请求。首次打开可能被系统安全机制拦截，属预期现象，请按[安装指引](https://github.com/JeremyCHEN2001/Quil-editor/blob/main/docs/INSTALL.md)操作。
 
             | 系统 | 下载文件 |
             | --- | --- |

@@ -294,7 +294,6 @@ aside {
   border: 0 !important;
   color: #b5bcac !important;
   font-size: 11px;
-  padding-top: 34px;
 }
 .cm-activeLine,
 .cm-activeLineGutter {
@@ -1040,9 +1039,6 @@ footer > div:first-child {
   padding: 45px 50px 160px !important;
   width: 100%;
 }
-#workspace[data-format="text"] .cm-gutters {
-  padding-top: 45px;
-}
 #workspace[data-format="json"] .cm-content {
   font-size: 14px;
   line-height: 1.8;
@@ -1062,6 +1058,28 @@ footer > div:first-child {
   flex-wrap: wrap;
 }
 
-/* CodeMirror computes the top spacer from content padding itself. */
-#workspace[data-format="text"] .cm-gutters,
-#workspace[data-format="json"] .cm-gutters { padding-top: 0; }
+#format-status {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+}
+#format-status:not(:disabled) {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+#workspace[data-format="html"] #preview {
+  display: flex;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+#workspace[data-format="html"] #preview iframe {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: white;
+}
