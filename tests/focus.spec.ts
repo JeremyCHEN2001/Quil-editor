@@ -7,7 +7,8 @@ async function textPoint(locator: Locator, offset: number) {
     range.setStart(text, index);
     range.collapse(true);
     const rect = range.getBoundingClientRect();
-    return { x: rect.left, y: rect.top + rect.height / 2 };
+    // Aim just inside the next glyph so subpixel rounding cannot hit the previous run.
+    return { x: rect.left + 1.5, y: rect.top + rect.height / 2 };
   }, offset);
 }
 
