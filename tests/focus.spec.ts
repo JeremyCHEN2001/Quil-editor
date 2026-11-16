@@ -1,0 +1,75 @@
+import { expect, test, type Locator } from "@playwright/test";
+
+async function textPoint(locator: Locator, offset: number) {
+  return locator.evaluate((element, index) => {
+    const text = element.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, index);
+    range.collapse(true);
+    const rect = range.getBoundingClientRect();
+    return { x: rect.left, y: rect.top + rect.height / 2 };
+  }, offset);
+}
+
+test("focus mode keeps completed bold text styled in the active paragraph", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as any).__quil);
+  await page.evaluate(() => {
+    (window as any).__quil.locationReloadDocument(
+      "**你好**，正在编辑这里。\n下一行。\n\n**未闭合",
+      "focus.md",
+    );
+    const { view } = (window as any).__quil;
+    view.dispatch({ selection: { anchor: view.state.doc.line(2).from } });
+  });
+  const bold = page.locator(".cm-content .focus-strong");
+  await expect(bold).toHaveText("你好");
+  await expect(bold).toHaveCSS("font-weight", "700");
+  await expect(page.locator(".cm-content")).not.toContainText("**你好");
+  await expect(page.locator(".live-block")).toContainText("**未闭合");
+});
+
+test("dragging rendered text creates a real source selection within and across blocks", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as any).__quil);
+  const source = "开头 **你好世界** 尾部。\n\n下一段内容。\n\n末尾";
+  const reset = () =>
+    page.evaluate((text) => {
+      (window as any).__quil.locationReloadDocument(text, "focus.md");
+    }, source);
+  const grab = async (
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+  ) => {
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.x, end.y, { steps: 8 });
+    await expect(page.locator(".live-block strong")).toBeVisible();
+    await page.mouse.up();
+  };
+  const selection = () =>
+    page.evaluate(() => {
+      const state = (window as any).__quil.view.state;
+      const { from, to, anchor, head } = state.selection.main;
+      return { text: state.doc.sliceString(from, to), backward: anchor > head };
+    });
+
+  await reset();
+  const bold = page.locator(".live-block strong");
+  const first = await textPoint(bold, 0);
+  const innerEnd = await textPoint(bold, 3);
+  await grab(innerEnd, first);
+  expect(await selection()).toEqual({ text: "你好世", backward: true });
+
+  await reset();
+  const next = page.locator(".live-block p").filter({ hasText: "下一段内容" });
+  await grab(await textPoint(bold, 0), await textPoint(next, 3));
+  expect(await selection()).toEqual({
+    text: "你好世界** 尾部。\n\n下一段",
+    backward: false,
+  });
+});

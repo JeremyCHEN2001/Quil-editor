@@ -6,6 +6,7 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
+import { syntaxTree } from "@codemirror/language";
 import { blocks, renderMarkdown, renderDiagrams } from "./markdown";
 import { hydrateImages } from "./assets";
 export type Mode = "focus" | "split" | "source";
@@ -29,45 +30,17 @@ class RenderedBlock extends WidgetType {
     const el = document.createElement("div");
     el.className = "live-block prose";
     el.innerHTML = renderMarkdown(this.text);
+    textPositions.set(el, (caret) => this.sourcePosition(el, caret));
     el.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
-      const caret = (
-        document as Document & {
-          caretRangeFromPoint: (x: number, y: number) => Range | null;
-        }
-      ).caretRangeFromPoint(event.clientX, event.clientY);
-      let offset = 0,
-        scan = 0;
-      if (caret && el.contains(caret.startContainer)) {
-        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
-          const node = walker.currentNode;
-          const text = node.textContent || "";
-          const at = this.text.indexOf(text, scan);
-          if (at >= 0) {
-            if (node === caret.startContainer) {
-              offset = at + caret.startOffset;
-              break;
-            }
-            scan = at + text.length;
-          }
-        }
-      }
+      const target = event.target as Element;
+      if (target.closest(".object-edit")) return;
       event.preventDefault();
-      const target = event.target as HTMLElement;
-      if (target.closest("table,img,.object-edit")) {
+      if (target.closest("table,img")) {
         this.requestObject(el, target);
         return;
       }
-      view.dispatch({
-        selection: {
-          anchor: event.shiftKey
-            ? view.state.selection.main.anchor
-            : this.from + offset,
-          head: this.from + offset,
-        },
-      });
-      view.focus();
+      selectRenderedText(view, event);
     });
     if (el.querySelector("table,img")) {
       const button = document.createElement("button");
@@ -83,7 +56,21 @@ class RenderedBlock extends WidgetType {
     });
     return el;
   }
-  requestObject(el: HTMLElement, target: HTMLElement) {
+  sourcePosition(el: HTMLElement, caret: Range) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let scan = 0;
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      const text = node.textContent || "";
+      const at = this.text.indexOf(text, scan);
+      if (at < 0) continue;
+      if (node === caret.startContainer)
+        return this.from + at + Math.min(caret.startOffset, text.length);
+      scan = at + text.length;
+    }
+    return this.from + scan;
+  }
+  requestObject(el: HTMLElement, target: Element) {
     el.dispatchEvent(
       new CustomEvent("quil-object", {
         bubbles: true,
@@ -103,10 +90,77 @@ class RenderedBlock extends WidgetType {
       }),
     );
   }
-  ignoreEvent() {
-    return false;
+  ignoreEvent(event: Event) {
+    return event.type === "mousedown";
   }
 }
+const textPositions = new WeakMap<Element, (caret: Range) => number>();
+function pointAt(view: EditorView, event: MouseEvent) {
+  const { clientX: x, clientY: y } = event;
+  const caret = view.dom.ownerDocument.caretRangeFromPoint(x, y);
+  const container = caret?.startContainer;
+  const widget = (
+    container instanceof Element ? container : container?.parentElement
+  )?.closest(".live-block");
+  const mapper = widget && textPositions.get(widget);
+  if (caret && mapper && view.contentDOM.contains(widget))
+    return { position: mapper(caret), caret };
+  return { position: view.posAtCoords({ x, y }, false), caret };
+}
+
+function selectRenderedText(view: EditorView, start: MouseEvent) {
+  const initial = pointAt(view, start);
+  const anchor = start.shiftKey
+    ? view.state.selection.main.anchor
+    : initial.position;
+  if (anchor === null) return;
+  const source = view.state.doc;
+  const signal = new AbortController();
+  const win = view.dom.ownerDocument.defaultView!;
+  const clear = () => {
+    CSS.highlights?.delete("quil-focus-drag");
+    signal.abort();
+  };
+  win.addEventListener("blur", clear, { once: true, signal: signal.signal });
+  win.addEventListener(
+    "mousemove",
+    (event) => {
+      const end = pointAt(view, event);
+      if (
+        end.position === null ||
+        !initial.caret ||
+        !end.caret ||
+        !view.contentDOM.contains(end.caret.startContainer)
+      )
+        return;
+      const backward =
+        initial.position !== null && end.position < initial.position;
+      const range = (backward ? end.caret : initial.caret).cloneRange();
+      const last = backward ? initial.caret : end.caret;
+      range.setEnd(last.startContainer, last.startOffset);
+      CSS.highlights?.set("quil-focus-drag", new Highlight(range));
+    },
+    { signal: signal.signal },
+  );
+  win.addEventListener(
+    "mouseup",
+    (event) => {
+      const end = pointAt(view, event);
+      clear();
+      if (view.state.doc !== source || view.state.field(modeField) !== "focus")
+        return;
+      view.focus();
+      view.dispatch({
+        selection: { anchor, head: end.position ?? anchor },
+        userEvent: "select.pointer",
+      });
+    },
+    { once: true, signal: signal.signal },
+  );
+}
+
+const strongMark = Decoration.mark({ class: "focus-strong" });
+const hiddenMarker = Decoration.replace({});
 const parsedBlocks = new WeakMap<Text, ReturnType<typeof blocks>>();
 export const livePreview = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -132,11 +186,43 @@ export const livePreview = StateField.define<DecorationSet>({
           block.toLine < doc.lines
             ? doc.line(block.toLine + 1).from
             : doc.length;
-      if (
-        to <= from ||
-        selection.ranges.some((r) => r.from <= to && r.to >= from)
-      )
+      if (to <= from) continue;
+      const isEditing = selection.ranges.some(
+        (r) =>
+          r.to >= from && (r.from < to || (to === doc.length && r.from === to)),
+      );
+      if (isEditing) {
+        syntaxTree(tr.state).iterate({
+          from,
+          to,
+          enter(node) {
+            if (
+              node.name !== "StrongEmphasis" ||
+              node.from < from ||
+              node.to > to
+            )
+              return;
+            const opening = node.node.firstChild;
+            const closing = node.node.lastChild;
+            if (
+              opening?.name !== "EmphasisMark" ||
+              closing?.name !== "EmphasisMark" ||
+              opening.to >= closing.from
+            )
+              return;
+            ranges.push(strongMark.range(opening.to, closing.from));
+            if (
+              selection.ranges.every(
+                (range) => range.to < node.from || range.from > node.to,
+              )
+            ) {
+              ranges.push(hiddenMarker.range(opening.from, opening.to));
+              ranges.push(hiddenMarker.range(closing.from, closing.to));
+            }
+          },
+        });
         continue;
+      }
       ranges.push(
         Decoration.replace({
           widget: new RenderedBlock(doc.sliceString(from, to), from),

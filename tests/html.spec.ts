@@ -43,7 +43,14 @@ test("HTML opens highlighted, previews unsaved edits and downloads original sour
   await expect(page.locator("#preview iframe")).toHaveCount(0);
   await page.getByRole("radio", { name: "分屏模式" }).click();
   await expect(preview.getByRole("heading")).toHaveText("Unsaved edit");
+  await page.getByRole("radio", { name: "专注模式" }).click();
+  await expect(page.locator("#editor-pane")).toBeHidden();
+  await expect(preview.getByRole("heading")).toHaveText("Unsaved edit");
+  await expect(page.locator("#preview iframe")).toHaveAttribute("sandbox", "");
+  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await expect(source).toBeVisible();
   await source.press("ControlOrMeta+z");
+  await page.getByRole("radio", { name: "分屏模式" }).click();
   await expect(preview.getByRole("heading")).toHaveText("Before");
   const download = page.waitForEvent("download");
   await page.locator("#save").click();

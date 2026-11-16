@@ -1083,3 +1083,16 @@ footer > div:first-child {
   border: 0;
   background: white;
 }
+
+.focus-strong {
+  font-weight: 700;
+}
+::highlight(quil-focus-drag) {
+  background-color: #bbd4ae;
+}
+#workspace[data-format="html"][data-mode="focus"] #editor-pane {
+  display: none;
+}
+#workspace[data-format="html"][data-mode="focus"] #preview-pane {
+  display: flex;
+}

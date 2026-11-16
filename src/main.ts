@@ -97,16 +97,15 @@ if (!sessionId && window.quil) sessionId = await window.quil.reset();
 let textFormat = draft?.format;
 let replacing = false;
 let name = draft?.name || "开始写作.md";
-let htmlMode: "split" | "source" = "split";
+let htmlMode: Mode = "split";
 let htmlPreviewRevision = 0;
 const currentMode = () =>
   fileKind(name) === "html" ? htmlMode : settings.mode;
 function availableModes(): Mode[] {
   switch (fileKind(name)) {
     case "markdown":
-      return ["focus", "split", "source"];
     case "html":
-      return ["split", "source"];
+      return ["focus", "split", "source"];
     default:
       return ["source"];
   }
@@ -160,17 +159,10 @@ function configureFormat() {
       "button[data-format],#heading-picker,#insert-table,#insert-image",
     )
     .forEach((b) => (b.disabled = kind !== "markdown" || !active));
-  const modes = availableModes();
   document
     .querySelectorAll<HTMLButtonElement>("button[data-mode]")
     .forEach((button) => {
-      button.disabled =
-        !active ||
-        (kind === "html"
-          ? button.dataset.mode === "focus"
-          : kind !== "markdown");
-      button.hidden =
-        kind === "html" && !modes.includes(button.dataset.mode as Mode);
+      button.disabled = !active || (kind !== "markdown" && kind !== "html");
     });
   $("#preview-label").textContent =
     kind === "html" ? "静态预览" : "实时预览 · 只读";
@@ -466,16 +458,19 @@ function updateOutline() {
   }
   $("#heading-count").textContent = String(count);
 }
+function showsPreview(mode = currentMode()) {
+  return mode === "split" || (mode === "focus" && fileKind(name) === "html");
+}
 function schedulePreview() {
   clearTimeout(previewTimer);
   htmlPreviewRevision++;
-  if (currentMode() !== "split" || !active) return;
+  if (!showsPreview() || !active) return;
   const large = view.state.doc.length > 500000;
   if (large) $("#save-status").textContent = "大文档预览可能延迟";
   previewTimer = window.setTimeout(updatePreview, large ? 300 : 55);
 }
 function updatePreview() {
-  if (currentMode() !== "split" || !active) return;
+  if (!showsPreview() || !active) return;
   const preview = $("#preview");
   if (fileKind(name) === "html") {
     const revision = ++htmlPreviewRevision;
@@ -557,12 +552,12 @@ function setMode(mode: Mode) {
   scrollSync.suspend();
   const epoch = ++modeEpoch;
   const anchor = sourcePosition(view);
-  if (kind === "html") htmlMode = mode === "split" ? "split" : "source";
+  if (kind === "html") htmlMode = mode;
   else settings.mode = mode;
   $("#workspace").dataset.mode = mode;
   view.dispatch({
     effects: [
-      changeMode.of(mode),
+      changeMode.of(kind === "html" && mode === "focus" ? "source" : mode),
       lineConfig.reconfigure(
         mode !== "focus" && settings.showLineNumbers ? lineNumbers() : [],
       ),
@@ -579,7 +574,7 @@ function setMode(mode: Mode) {
   $("#editor-label").hidden = mode === "focus";
   clearTimeout(previewTimer);
   htmlPreviewRevision++;
-  if (mode === "split") updatePreview();
+  if (showsPreview(mode)) updatePreview();
   else $("#preview").replaceChildren();
   requestAnimationFrame(() => {
     if (epoch !== modeEpoch) return;
