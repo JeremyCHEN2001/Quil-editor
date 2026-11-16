@@ -1272,8 +1272,10 @@ document.addEventListener("keydown", (event) => {
     newDocument();
   }
 });
-window.addEventListener("beforeunload", () => saveDraft());
 let closing = false;
+window.addEventListener("beforeunload", () => {
+  if (!closing) void saveDraft();
+});
 async function closeWindow() {
   const desktop = window.quil!;
   if (closing) return;
@@ -1283,6 +1285,7 @@ async function closeWindow() {
   }
   closing = true;
   replacing = true;
+  clearTimeout(draftTimer);
   try {
     const recovered = await saveDraft();
     if (recovered || !dirty) {
