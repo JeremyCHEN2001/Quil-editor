@@ -1,3 +1,4 @@
+import type { Text } from "@codemirror/state";
 import MarkdownIt from "markdown-it";
 import DOMPurify from "dompurify";
 import katex from "katex";
@@ -136,20 +137,53 @@ md.renderer.rules.fence = (tokens, index, options, env, self) => {
     `<pre${sourceAttrs(token, env)} class="diagram"`,
   );
 };
-export function renderMarkdown(text: string, annotate = false) {
-  return DOMPurify.sanitize(md.render(text, { annotate }), {
+function cleanMarkdown(output: string) {
+  return DOMPurify.sanitize(output, {
     ADD_ATTR: ["data-diagram"],
     FORBID_TAGS: ["style", "iframe", "form", "input"],
   });
 }
-export function blocks(text: string) {
-  const tokens = md.parse(text, {});
-  const result: { fromLine: number; toLine: number }[] = [];
-  for (const token of tokens) {
+
+export function renderMarkdown(text: string, annotate = false) {
+  return cleanMarkdown(md.render(text, { annotate }));
+}
+
+function parseDocument(text: string) {
+  const env = { annotate: true, references: undefined };
+  const tokens = md.parse(text, env);
+  const groups: { fromLine: number; toLine: number; start: number }[] = [];
+  tokens.forEach((token, start) => {
     if (token.level === 0 && token.map && token.nesting !== -1)
-      result.push({ fromLine: token.map[0], toLine: token.map[1] });
-  }
-  return result;
+      groups.push({ fromLine: token.map[0], toLine: token.map[1], start });
+  });
+  const references = JSON.stringify(env.references ?? {});
+  return {
+    blocks: groups.map(({ fromLine, toLine, start }, index) => ({
+      fromLine,
+      toLine,
+      render: () =>
+        cleanMarkdown(
+          md.renderer.render(
+            tokens.slice(start, groups[index + 1]?.start),
+            md.options,
+            { ...env, annotate: false },
+          ),
+        ),
+    })),
+    references,
+    render: () => cleanMarkdown(md.renderer.render(tokens, md.options, env)),
+  };
+}
+
+let currentParse:
+  { doc: Text; data: ReturnType<typeof parseDocument> } | undefined;
+export function parsedMarkdown(doc: Text) {
+  if (currentParse?.doc !== doc)
+    currentParse = { doc, data: parseDocument(doc.toString()) };
+  return currentParse.data;
+}
+export function releaseParsedMarkdown() {
+  currentParse = undefined;
 }
 let serial = 0;
 export async function renderDiagrams(container: HTMLElement) {

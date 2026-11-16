@@ -10,7 +10,7 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const { Workspace } = require("./workspace.cjs");
-const { copyRelativeImages, cleanupFiles } = require("./asset-transfer.cjs");
+const { copyRelativeResources, cleanupFiles } = require("./asset-transfer.cjs");
 const workspace = new Workspace();
 const { RecoveryJournal } = require("./recovery.cjs");
 let resetting = false,
@@ -154,6 +154,29 @@ ipcMain.handle("app:close-ready", async (event) => {
   allowClose = true;
   win.close();
 });
+ipcMain.handle("app:confirm-close", async (event) => {
+  verify(event);
+  const { response } = await dialog.showMessageBox(win, {
+    type: "warning",
+    message: "恢复日志无法写入，当前有未保存的修改",
+    buttons: ["保存并退出", "另存并退出", "放弃并退出", "取消"],
+    defaultId: 0,
+    cancelId: 3,
+  });
+  return response;
+});
+ipcMain.handle("app:about", async (event) => {
+  verify(event);
+  const build = await fs
+    .readFile(path.join(__dirname, "../dist/build-info.json"), "utf8")
+    .then(JSON.parse)
+    .catch(() => ({}));
+  await dialog.showMessageBox(win, {
+    title: "关于 Quil",
+    message: `Quil ${app.getVersion()}`,
+    detail: `构建渠道：${build.channel || "开发环境"}\n提交：${build.commit || "未知"}`,
+  });
+});
 ipcMain.handle("document:reset", async (event) => {
   verify(event);
   if (nativeSaving) throw Error("正在保存");
@@ -259,6 +282,12 @@ ipcMain.handle("workspace:open", async (event, relative) => {
 ipcMain.handle("asset:read", async (event, src) => {
   verify(event);
   return workspace.image(src, currentPath);
+});
+ipcMain.handle("asset:stylesheet", async (event, src, id) => {
+  verify(event);
+  if (id !== sessionId || !/\.html?$/i.test(currentPath || ""))
+    throw Error("无可用的 HTML 文档");
+  return workspace.stylesheet(src, currentPath);
 });
 ipcMain.handle("asset:import", async (event, data) => {
   verify(event);
@@ -371,7 +400,7 @@ ipcMain.handle(
       if (id !== sessionId) throw Error("文档已切换，请重试保存");
       if (
         saveAs &&
-        !(await copyRelativeImages(
+        !(await copyRelativeResources(
           workspace,
           resources,
           currentPath,
@@ -380,7 +409,7 @@ ipcMain.handle(
           async (skipped) => {
             const { response } = await dialog.showMessageBox(win, {
               type: "warning",
-              message: `有 ${skipped.length} 项图片资源无法随文档复制`,
+              message: `有 ${skipped.length} 项资源无法随文档复制`,
               detail: skipped.slice(0, 5).join("\n"),
               buttons: ["取消", "继续另存"],
               defaultId: 0,
@@ -426,6 +455,11 @@ ipcMain.handle("document:export", async (event, content, extension) => {
   await atomicWrite(result.filePath, content);
   return true;
 });
+ipcMain.handle("view:navigation", (event, visible) => {
+  verify(event);
+  if (process.platform !== "darwin" && typeof visible === "boolean")
+    win.setMenuBarVisibility(visible);
+});
 if (singleInstance)
   app.whenReady().then(async () => {
     journal = new RecoveryJournal(
@@ -467,7 +501,7 @@ if (singleInstance)
               {
                 label: "Quil",
                 submenu: [
-                  { role: "about" },
+                  { label: "关于 Quil", click: command("about") },
                   { type: "separator" },
                   { role: "quit" },
                 ],
@@ -499,12 +533,17 @@ if (singleInstance)
           ],
         },
         {
+          label: "帮助",
+          submenu: [{ label: "关于 Quil", click: command("about") }],
+        },
+        {
           label: "视图",
           submenu: [
             {
               label: "专注 → 分屏 → 源码（Cmd/Ctrl+Shift+P）",
               click: command("cycle"),
             },
+            { label: "纯享模式", click: command("distraction-free") },
             { role: "togglefullscreen" },
             { role: "zoomIn" },
             { role: "zoomOut" },

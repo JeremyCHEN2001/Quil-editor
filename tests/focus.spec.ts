@@ -74,3 +74,31 @@ test("dragging rendered text creates a real source selection within and across b
     backward: false,
   });
 });
+
+test("reference links resolve consistently and update when the definition changes", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as any).__quil);
+  await page.evaluate(() =>
+    (window as any).__quil.locationReloadDocument(
+      "[规范][ref]\n\n[ref]: https://example.com\n\n在这里编辑",
+      "ref.md",
+    ),
+  );
+  const link = page.locator(".live-block a");
+  await expect(link).toHaveAttribute("href", "https://example.com");
+  await page.evaluate(() => {
+    const { view } = (window as any).__quil;
+    const url = view.state.doc.toString().indexOf("example.com");
+    view.dispatch({
+      changes: { from: url, to: url + 11, insert: "example.org" },
+    });
+  });
+  await expect(link).toHaveAttribute("href", "https://example.org");
+  await page.getByRole("radio", { name: "分屏模式" }).click();
+  await expect(page.locator("#preview a")).toHaveAttribute(
+    "href",
+    "https://example.org",
+  );
+});

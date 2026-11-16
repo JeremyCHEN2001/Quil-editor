@@ -6,7 +6,7 @@ const { within } = require("./workspace.cjs");
 async function cleanupFiles(files) {
   await Promise.all(files.map((file) => fs.unlink(file).catch(() => {})));
 }
-async function copyRelativeImages(
+async function copyRelativeResources(
   workspace,
   sources,
   original,
@@ -24,7 +24,11 @@ async function copyRelativeImages(
     skipped = [];
   for (const src of sources.slice(0, 200)) {
     try {
-      const { file } = await workspace.resolveImage(src, original);
+      const file =
+        /\.html?$/i.test(original || "") &&
+        /\.css$/i.test(decodeURIComponent(src))
+          ? await workspace.resolveStylesheet(src, original)
+          : (await workspace.resolveImage(src, original)).file;
       const destination = path.resolve(parent, decodeURIComponent(src));
       // Keep the document text intact. Only create resources inside its new folder.
       if (
@@ -32,7 +36,7 @@ async function copyRelativeImages(
         destination === target ||
         destination === parent
       )
-        throw Error("图片路径超出目标文件夹");
+        throw Error("资源路径超出目标文件夹");
       let dir = parent;
       for (const segment of path
         .relative(parent, path.dirname(destination))
@@ -61,7 +65,7 @@ async function copyRelativeImages(
       skipped.push(src);
     }
   }
-  if (sources.length > 200) skipped.push("超出每次可复制的 200 张图片");
+  if (sources.length > 200) skipped.push("超出每次可复制的 200 项资源");
   if (skipped.length && !(await confirmPartial(skipped))) return false;
   for (const { file, destination } of plan) {
     let dir = parent;
@@ -73,7 +77,7 @@ async function copyRelativeImages(
       await fs.mkdir(dir).catch((e) => {
         if (e.code !== "EEXIST") throw e;
       });
-      if (!(await fs.lstat(dir)).isDirectory()) throw Error("图片目录已变化");
+      if (!(await fs.lstat(dir)).isDirectory()) throw Error("资源目录已变化");
     }
     await fs.copyFile(file, destination, COPYFILE_EXCL);
     created.push(destination);
@@ -81,4 +85,4 @@ async function copyRelativeImages(
   return true;
 }
 
-module.exports = { cleanupFiles, copyRelativeImages };
+module.exports = { cleanupFiles, copyRelativeResources };

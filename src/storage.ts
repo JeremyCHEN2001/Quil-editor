@@ -6,6 +6,7 @@ export interface Settings {
   syncScroll: boolean;
   showLineNumbers: boolean;
   sidebar: boolean;
+  navigation: boolean;
   typewriter: boolean;
   dim: boolean;
 }
@@ -15,6 +16,7 @@ export const defaults: Settings = {
   syncScroll: true,
   showLineNumbers: true,
   sidebar: true,
+  navigation: true,
   typewriter: false,
   dim: false,
 };

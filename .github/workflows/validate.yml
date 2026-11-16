@@ -36,6 +36,12 @@ jobs:
           DEBUG: pw:browser
         run: node scripts/desktop-smoke.mjs
       - run: npm run package
+      - name: Test packaged Windows app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:QUIL_EXECUTABLE = (Resolve-Path 'release/win-unpacked/Quil.exe').Path
+          node scripts/desktop-smoke.mjs
       - name: Archive app directory with executable permissions
         shell: bash
         run: tar -czf quil-${{ runner.os }}.tar.gz -C release .

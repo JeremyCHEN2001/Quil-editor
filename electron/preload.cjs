@@ -3,10 +3,15 @@ contextBridge.exposeInMainWorld("quil", {
   readRecovery: () => ipcRenderer.invoke("recovery:read"),
   writeRecovery: (record) => ipcRenderer.invoke("recovery:write", record),
   closeReady: () => ipcRenderer.invoke("app:close-ready"),
+  confirmClose: () => ipcRenderer.invoke("app:confirm-close"),
+  about: () => ipcRenderer.invoke("app:about"),
+  setNavigationVisible: (visible) =>
+    ipcRenderer.invoke("view:navigation", visible),
   currentWorkspace: () => ipcRenderer.invoke("workspace:current"),
   chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
   listDirectory: (path) => ipcRenderer.invoke("workspace:list", path),
   openWorkspaceFile: (path) => ipcRenderer.invoke("workspace:open", path),
+  readStylesheet: (src, id) => ipcRenderer.invoke("asset:stylesheet", src, id),
   readImage: (src) => ipcRenderer.invoke("asset:read", src),
   importImage: (data) => ipcRenderer.invoke("asset:import", data),
   importImages: (data, id) =>

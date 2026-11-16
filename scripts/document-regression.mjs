@@ -139,10 +139,22 @@ try {
   const site = path.join(root, "site");
   await fs.mkdir(site);
   await fs.copyFile(path.join(root, "pixel.png"), path.join(site, "html.png"));
+  const css =
+    '@import "https://quil-css-preview.invalid/external.css"; h1 { color: rgb(10, 20, 30) }';
+  await fs.writeFile(path.join(site, "theme.css"), css);
+  await fs.writeFile(
+    path.join(root, "outside.css"),
+    "h1 { color: purple !important; }",
+  );
+  const cssRequests = [];
+  await page.route("https://quil-css-preview.invalid/**", (route) => {
+    cssRequests.push(route.request().url());
+    return route.abort();
+  });
   const html = path.join(site, "demo.HTM");
   const htmlCopy = path.join(outputDir, "demo.html");
   const originalHtml =
-    '<!DOCTYPE html>\r\n<html><head><style>h1{color:red}</style></head><body><h1>Native HTML</h1><img alt="Local asset" src="html.png"><img alt="Outside asset" src="../pixel.png"><script>document.querySelector("h1").textContent = "ran"</script></body></html>';
+    '<!DOCTYPE html>\r\n<html><head><link rel="stylesheet" href="theme.css"><link rel="stylesheet" href="../outside.css"></head><body><h1>Native HTML</h1><img alt="Local asset" src="html.png"><img alt="Outside asset" src="../pixel.png"><script>document.querySelector("h1").textContent = "ran"</script></body></html>';
   await fs.writeFile(html, originalHtml);
   await open(html);
   const preview = page.frameLocator("#preview iframe");
@@ -153,7 +165,7 @@ try {
   );
   await expect(preview.getByRole("heading")).toHaveCSS(
     "color",
-    "rgb(255, 0, 0)",
+    "rgb(10, 20, 30)",
   );
   await expect
     .poll(() =>
@@ -164,6 +176,11 @@ try {
     "src",
     /./,
   );
+  assert.deepEqual(cssRequests, []);
+  await page.getByRole("button", { name: "纯享模式", exact: true }).click();
+  await preview.getByRole("heading").click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#toolbar")).toBeVisible();
   await page.locator(".cm-content").press("ControlOrMeta+a");
   await page.keyboard.insertText(
     originalHtml.replace(/\r\n/g, "\n") + "\n<!-- saved edit -->",
@@ -191,6 +208,10 @@ try {
   assert.deepEqual(
     await fs.readFile(path.join(outputDir, "html.png")),
     Buffer.from(pixel, "base64"),
+  );
+  assert.equal(
+    await fs.readFile(path.join(outputDir, "theme.css"), "utf8"),
+    css,
   );
   await open(htmlCopy);
   await expect(preview.getByRole("heading")).toHaveText("Native HTML");
@@ -244,7 +265,55 @@ try {
   console.log(
     "PASS: rejected decode preserves bound file, CRLF and UTF-16BE round trip, dirty restart, external-change protection, multi-image paste and Save As resources",
   );
+  const recovery = path.join(profile, "recovery");
+  const backup = path.join(profile, "recovery-test-backup");
+  // Confirm the latest journal rename completed before simulating a storage failure.
+  await expect
+    .poll(async () => {
+      const files = await fs.readdir(recovery);
+      if (files.some((name) => name.endsWith(".tmp"))) return false;
+      for (const name of files.filter((name) => name.endsWith(".json"))) {
+        const record = JSON.parse(
+          await fs.readFile(path.join(recovery, name), "utf8"),
+        );
+        if (record.payload.name === "tree.HTM") return true;
+      }
+      return false;
+    })
+    .toBe(true);
+  await fs.rename(recovery, backup);
+  await fs.writeFile(recovery, "Simulated recovery storage error", {
+    flag: "wx",
+  });
+  await page.locator(".cm-content").press("End");
+  await page.keyboard.type(" changed");
+  await expect(filename()).toHaveText("• tree.HTM");
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async (_window, options) => {
+      if (!options.buttons?.includes("放弃并退出"))
+        throw new Error("Missing recovery fallback");
+      globalThis.quilClosePrompted = true;
+      return { response: 3 };
+    };
+  });
+  const attemptClose = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].close(),
+    );
+  await attemptClose();
+  await expect
+    .poll(() => app.evaluate(() => globalThis.quilClosePrompted))
+    .toBe(true);
+  await expect(filename()).toHaveText("• tree.HTM");
+  await save();
+  await expect(filename()).toHaveText("tree.HTM");
+  const closed = page.waitForEvent("close");
+  await attemptClose().catch(() => {});
+  await closed;
+  console.log(
+    "PASS: saved document can quit with failed recovery; dirty document can cancel",
+  );
 } finally {
-  await app?.close();
+  await app?.close().catch(() => {});
   await fs.rm(root, { recursive: true, force: true });
 }

@@ -1,4 +1,4 @@
-import { _electron as electron } from "@playwright/test";
+import { _electron as electron, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -42,6 +42,19 @@ let app = await launch();
 try {
   const page = await app.firstWindow();
   await page.waitForSelector(".cm-content");
+  const menuVisible = () =>
+    app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].isMenuBarVisible(),
+    );
+  await page.getByRole("button", { name: "纯享模式", exact: true }).click();
+  await expect(page.locator("#toolbar")).toBeHidden();
+  await expect(page.locator("#sidebar")).toBeHidden();
+  if (process.platform !== "darwin") await expect.poll(menuVisible).toBe(false);
+  await page.getByRole("button", { name: "退出纯享模式" }).click();
+  await expect(page.locator("#toolbar")).toBeVisible();
+  await expect(page.locator("#sidebar")).toBeVisible();
+  if (process.platform !== "darwin") await expect.poll(menuVisible).toBe(true);
+
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({
       canceled: false,

@@ -1096,3 +1096,42 @@ footer > div:first-child {
 #workspace[data-format="html"][data-mode="focus"] #preview-pane {
   display: flex;
 }
+
+footer > .layout-controls {
+  gap: 4px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.layout-controls button {
+  color: #46654d;
+  font: inherit;
+  padding: 4px 7px;
+  white-space: nowrap;
+}
+footer > .status-details {
+  margin-left: auto;
+}
+#app.distraction-free footer > :not(.layout-controls) {
+  display: none;
+}
+@media (max-width: 620px) {
+  #app.navigation-collapsed footer > .status-details {
+    display: none;
+  }
+  footer {
+    padding-inline: 10px;
+  }
+}
+
+.preview-actions,
+#html-preview-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+#html-preview-controls button {
+  color: #46654d;
+  padding: 2px 5px;
+  font: inherit;
+  white-space: nowrap;
+}

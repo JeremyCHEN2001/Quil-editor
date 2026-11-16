@@ -1,4 +1,3 @@
-import type { Text } from "@codemirror/state";
 import { StateField, StateEffect } from "@codemirror/state";
 import {
   Decoration,
@@ -7,7 +6,7 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import { syntaxTree } from "@codemirror/language";
-import { blocks, renderMarkdown, renderDiagrams } from "./markdown";
+import { parsedMarkdown, renderDiagrams } from "./markdown";
 import { hydrateImages } from "./assets";
 export type Mode = "focus" | "split" | "source";
 export const changeMode = StateEffect.define<Mode>();
@@ -20,16 +19,22 @@ class RenderedBlock extends WidgetType {
   constructor(
     readonly text: string,
     readonly from: number,
+    readonly references: string,
+    readonly render: () => string,
   ) {
     super();
   }
   eq(other: RenderedBlock) {
-    return other.text === this.text && other.from === this.from;
+    return (
+      other.text === this.text &&
+      other.from === this.from &&
+      other.references === this.references
+    );
   }
   toDOM(view: EditorView) {
     const el = document.createElement("div");
     el.className = "live-block prose";
-    el.innerHTML = renderMarkdown(this.text);
+    el.innerHTML = this.render();
     textPositions.set(el, (caret) => this.sourcePosition(el, caret));
     el.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
@@ -161,7 +166,6 @@ function selectRenderedText(view: EditorView, start: MouseEvent) {
 
 const strongMark = Decoration.mark({ class: "focus-strong" });
 const hiddenMarker = Decoration.replace({});
-const parsedBlocks = new WeakMap<Text, ReturnType<typeof blocks>>();
 export const livePreview = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, tr) {
@@ -175,12 +179,8 @@ export const livePreview = StateField.define<DecorationSet>({
     const doc = tr.state.doc,
       selection = tr.state.selection;
     const ranges = [];
-    let currentBlocks = parsedBlocks.get(doc);
-    if (!currentBlocks) {
-      currentBlocks = blocks(doc.toString());
-      parsedBlocks.set(doc, currentBlocks);
-    }
-    for (const block of currentBlocks) {
+    const { blocks, references } = parsedMarkdown(doc);
+    for (const block of blocks) {
       const from = doc.line(Math.min(block.fromLine + 1, doc.lines)).from,
         to =
           block.toLine < doc.lines
@@ -225,7 +225,12 @@ export const livePreview = StateField.define<DecorationSet>({
       }
       ranges.push(
         Decoration.replace({
-          widget: new RenderedBlock(doc.sliceString(from, to), from),
+          widget: new RenderedBlock(
+            doc.sliceString(from, to),
+            from,
+            references,
+            block.render,
+          ),
           block: true,
         }).range(from, to),
       );

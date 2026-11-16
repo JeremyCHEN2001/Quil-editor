@@ -63,14 +63,14 @@ class Workspace {
       throw Error("仅支持 Markdown、TXT、JSON 或 HTML 文件");
     return file;
   }
-  async resolveImage(src, currentPath) {
+  async resolveResource(src, currentPath) {
     if (
       !currentPath ||
       typeof src !== "string" ||
       src.length > 4096 ||
       /^[a-z][a-z\d+.-]*:|^[/\\]/i.test(src)
     )
-      throw Error("图片路径无效或文档尚未保存");
+      throw Error("资源路径无效或文档尚未保存");
     currentPath = await fs.realpath(currentPath);
     let decoded;
     try {
@@ -85,7 +85,11 @@ class Workspace {
       this.root && within(this.root, currentPath)
         ? this.root
         : await fs.realpath(path.dirname(currentPath));
-    if (!within(root, file)) throw Error("图片超出已打开文件夹");
+    if (!within(root, file)) throw Error("资源超出已打开文件夹");
+    return file;
+  }
+  async resolveImage(src, currentPath) {
+    const file = await this.resolveResource(src, currentPath);
     const mime = types[path.extname(file).toLowerCase()];
     if (!mime) throw Error("不支持的图片格式");
     if ((await fs.stat(file)).size > 20 * 1024 * 1024)
@@ -95,6 +99,20 @@ class Workspace {
   async image(src, currentPath) {
     const { file, mime } = await this.resolveImage(src, currentPath);
     return `data:${mime};base64,${(await fs.readFile(file)).toString("base64")}`;
+  }
+  async resolveStylesheet(src, currentPath) {
+    const file = await this.resolveResource(src, currentPath);
+    const info = await fs.stat(file);
+    if (
+      path.extname(file).toLowerCase() !== ".css" ||
+      !info.isFile() ||
+      info.size > 1024 * 1024
+    )
+      throw Error("只支持 1 MB 以内的本地 CSS 文件");
+    return file;
+  }
+  async stylesheet(src, currentPath) {
+    return fs.readFile(await this.resolveStylesheet(src, currentPath), "utf8");
   }
   async importImage(data, currentPath) {
     if (typeof data !== "string" || data.length > 8 * 1024 * 1024)

@@ -1,3 +1,4 @@
+import previewBridge from "./html-preview-bridge.js?raw";
 import {
   defaultTreeAdapter,
   html,
@@ -42,10 +43,9 @@ const resourceAttributes = new Set([
 ]);
 const inlineImage =
   /^data:image\/(?:png|jpeg|gif|webp|svg\+xml);base64,[\w+/=]+$/i;
-const policy =
-  "default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'";
+const policy = `script-src ${__PREVIEW_SCRIPT_HASH__}; default-src 'none'; img-src data:; style-src 'unsafe-inline' data:; form-action 'none'; base-uri 'none'`;
 
-function imagePath(source: string) {
+function relativePath(source: string) {
   const path = source.trim().split(/[?#]/, 1)[0];
   return path && !/^[a-z][a-z\d+.-]*:|^[/\\]|[\u0000-\u001f]/i.test(path)
     ? path
@@ -56,9 +56,24 @@ function prepareHtml(source: string) {
   // parse5 builds a tree without starting resource requests or running the document.
   const document = parse(source, { scriptingEnabled: false });
   const images: { element: Element; path: string }[] = [];
+  const styles: { element: Element; path: string }[] = [];
   function clean(parent: Parent) {
     parent.childNodes = parent.childNodes.filter((node) => {
       if (!("tagName" in node)) return true;
+      if (node.tagName === "link" && node.namespaceURI === html.NS.HTML) {
+        const rel = node.attrs
+          .find((attr) => attr.name === "rel")
+          ?.value.toLowerCase();
+        const path = relativePath(
+          node.attrs.find((attr) => attr.name === "href")?.value ?? "",
+        );
+        if (rel !== "stylesheet" || !path) return false;
+        node.attrs = node.attrs.filter(
+          ({ name }) => name === "rel" || name === "media",
+        );
+        styles.push({ element: node, path });
+        return true;
+      }
       if (
         node.namespaceURI !== "http://www.w3.org/1999/xhtml" ||
         blockedElements.has(node.tagName)
@@ -77,7 +92,7 @@ function prepareHtml(source: string) {
       if (imageSrc && inlineImage.test(imageSrc))
         node.attrs.push({ name: "src", value: imageSrc });
       else if (imageSrc) {
-        const path = imagePath(imageSrc);
+        const path = relativePath(imageSrc);
         if (path) images.push({ element: node, path });
         else node.attrs.push({ name: "title", value: "预览未加载此图片" });
       }
@@ -86,19 +101,22 @@ function prepareHtml(source: string) {
     });
   }
   clean(document);
-  return { document, images };
+  return { document, images, styles };
 }
 
-export function htmlImageSources(source: string) {
-  return [...new Set(prepareHtml(source).images.map(({ path }) => path))];
+export function htmlResourceSources(source: string) {
+  const { images, styles } = prepareHtml(source);
+  return [...new Set([...images, ...styles].map(({ path }) => path))];
 }
 
 export async function renderHtmlPreview(
   source: string,
   readImage: (path: string) => Promise<string | undefined>,
+  readStyle: (path: string) => Promise<string | undefined>,
   isCurrent: () => boolean,
+  state: { id: number; x: number; y: number },
 ) {
-  const { document, images } = prepareHtml(source);
+  const { document, images, styles } = prepareHtml(source);
   const resolved = new Map<string, string | undefined>();
   let remaining = 28 * 1024 * 1024;
   for (const { element, path } of images) {
@@ -110,6 +128,18 @@ export async function renderHtmlPreview(
       remaining -= image.length;
       element.attrs.push({ name: "src", value: image });
     } else element.attrs.push({ name: "title", value: "无法加载本地图片" });
+  }
+  let cssBudget = 2 * 1024 * 1024;
+  for (const { element, path } of styles) {
+    if (!isCurrent()) return;
+    const css = await readStyle(path).catch(() => undefined);
+    if (css !== undefined && css.length <= cssBudget) {
+      cssBudget -= css.length;
+      element.attrs.push({
+        name: "href",
+        value: "data:text/css;charset=utf-8," + encodeURIComponent(css),
+      });
+    }
   }
   // Put the policy before any document content, including author CSS.
   const root = document.childNodes.find(
@@ -125,6 +155,18 @@ export async function renderHtmlPreview(
   if (head.childNodes.length)
     defaultTreeAdapter.insertBefore(head, meta, head.childNodes[0]);
   else defaultTreeAdapter.appendChild(head, meta);
+  defaultTreeAdapter.appendChild(
+    head,
+    defaultTreeAdapter.createElement("meta", html.NS.HTML, [
+      { name: "name", value: "quil-preview-state" },
+      { name: "content", value: JSON.stringify(state) },
+    ]),
+  );
+  const script = defaultTreeAdapter.createElement("script", html.NS.HTML, [
+    { name: "data-quil-preview-bridge", value: "" },
+  ]);
+  defaultTreeAdapter.insertText(script, previewBridge.replace(/\r\n?/g, "\n"));
+  defaultTreeAdapter.appendChild(head, script);
   if (!document.childNodes.some((node) => node.nodeName === "#documentType"))
     defaultTreeAdapter.setDocumentType(document, "html", "", "");
   return serialize(document, { scriptingEnabled: false });

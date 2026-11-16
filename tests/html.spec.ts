@@ -46,7 +46,10 @@ test("HTML opens highlighted, previews unsaved edits and downloads original sour
   await page.getByRole("radio", { name: "专注模式" }).click();
   await expect(page.locator("#editor-pane")).toBeHidden();
   await expect(preview.getByRole("heading")).toHaveText("Unsaved edit");
-  await expect(page.locator("#preview iframe")).toHaveAttribute("sandbox", "");
+  await expect(page.locator("#preview iframe")).toHaveAttribute(
+    "sandbox",
+    "allow-scripts",
+  );
   await page.getByRole("radio", { name: "仅源码模式" }).click();
   await expect(source).toBeVisible();
   await source.press("ControlOrMeta+z");
@@ -87,14 +90,16 @@ test("static preview blocks scripts, navigation and requests from author HTML an
   });
   const host = page.locator("#preview iframe");
   const preview = page.frameLocator("#preview iframe");
-  await expect(host).toHaveAttribute("sandbox", "");
+  await expect(host).toHaveAttribute("sandbox", "allow-scripts");
   await expect(preview.getByRole("heading")).toHaveText("Safe");
   await expect(preview.getByRole("heading")).toHaveCSS(
     "color",
     "rgb(0, 128, 0)",
   );
   await expect(
-    preview.locator("script, iframe, link, [onerror], [srcset], form[action]"),
+    preview.locator(
+      "script:not([data-quil-preview-bridge]), iframe, link, [onerror], [srcset], form[action]",
+    ),
   ).toHaveCount(0);
   await preview.getByText("Link", { exact: true }).click();
   await preview.getByRole("button", { name: "Submit" }).click();
@@ -120,4 +125,34 @@ test("a new HTML file uses the split layout without changing the Markdown view p
     "true",
   );
   await expect(page.locator("#preview iframe")).toHaveCount(0);
+});
+
+test("paused HTML preview keeps its scroll position until manually refreshed", async ({
+  page,
+}) => {
+  const source = '<h1>Before</h1><p style="height:1600px">Long page</p>';
+  await page.locator("#file-input").setInputFiles({
+    name: "long.html",
+    mimeType: "text/html",
+    buffer: Buffer.from(source),
+  });
+  const preview = page.frameLocator("#preview iframe");
+  await expect(preview.getByRole("heading")).toHaveText("Before");
+  await preview.locator("body").evaluate(() => window.scrollTo(0, 500));
+  await page.getByRole("button", { name: "暂停自动刷新" }).click();
+  await page.locator(".cm-content").press("ControlOrMeta+a");
+  await page.keyboard.insertText(source.replace("Before", "After"));
+  await expect(page.locator("#preview-label")).toContainText("有未预览修改");
+  await expect(preview.getByRole("heading")).toHaveText("Before");
+  expect(await preview.locator("body").evaluate(() => window.scrollY)).toBe(
+    500,
+  );
+  await page.getByRole("button", { name: "刷新预览" }).click();
+  await expect(preview.getByRole("heading")).toHaveText("After");
+  await expect
+    .poll(() => preview.locator("body").evaluate(() => window.scrollY))
+    .toBe(500);
+  await expect(
+    page.getByRole("button", { name: "恢复自动刷新" }),
+  ).toBeVisible();
 });

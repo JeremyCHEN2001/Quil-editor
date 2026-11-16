@@ -230,3 +230,39 @@ test("read-only locks edits and split search highlights preview text", async ({
     "false",
   );
 });
+
+test("navigation and sidebar collapse independently and pure mode restores both preferences", async ({
+  page,
+}) => {
+  await page.getByRole("radio", { name: "分屏模式" }).click();
+  await page.getByRole("button", { name: "更多设置" }).click();
+  await page.getByRole("button", { name: "收起顶部导航" }).click();
+  await expect(page.locator("#titlebar")).toBeHidden();
+  await expect(page.locator("#toolbar")).toBeHidden();
+  await expect(page.locator("#sidebar")).toBeVisible();
+
+  await page.getByRole("button", { name: "收起侧边栏" }).click();
+  await expect(page.locator("#sidebar")).toBeHidden();
+  await page.getByRole("button", { name: "展开顶部导航" }).click();
+  await expect(page.locator("#toolbar")).toBeVisible();
+  await expect(page.locator("#sidebar")).toBeHidden();
+
+  await page.getByRole("button", { name: "纯享模式", exact: true }).click();
+  await expect(page.locator("#toolbar")).toBeHidden();
+  await expect(page.locator("#sidebar")).toBeHidden();
+  await expect(page.locator("#preview-pane")).toBeVisible();
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "data-mode",
+    "split",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#toolbar")).toBeVisible();
+  await expect(page.locator("#sidebar")).toBeHidden();
+
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(
+    page.getByRole("button", { name: "退出纯享模式" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "退出纯享模式" }).click();
+  await expect(page.locator("#toolbar")).toBeVisible();
+});

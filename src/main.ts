@@ -1,6 +1,7 @@
 import { fileKind, prettyJson, jsonError, plainHtml } from "./formats";
 import { html } from "@codemirror/lang-html";
-import { htmlImageSources, renderHtmlPreview } from "./html-preview";
+import { htmlResourceSources } from "./html-preview";
+import { createHtmlPreviewPane } from "./html-preview-pane";
 import { json } from "@codemirror/lang-json";
 import { foldGutter, bracketMatching, syntaxTree } from "@codemirror/language";
 import { patchPreview } from "./incremental-preview";
@@ -33,7 +34,12 @@ import {
   searchPanelOpen,
 } from "@codemirror/search";
 import { modeField, changeMode, livePreview, type Mode } from "./live-preview";
-import { renderMarkdown, renderDiagrams, markdownFormat } from "./markdown";
+import {
+  renderMarkdown,
+  renderDiagrams,
+  parsedMarkdown,
+  releaseParsedMarkdown,
+} from "./markdown";
 import { readSettings, readDraft, store } from "./storage";
 import { sample } from "./sample";
 import "./style.css";
@@ -59,6 +65,10 @@ interface Desktop extends WorkspaceBridge {
   readRecovery: () => Promise<Draft | null>;
   writeRecovery: (record: Draft) => Promise<boolean>;
   closeReady: () => Promise<void>;
+  setNavigationVisible: (visible: boolean) => Promise<void>;
+  confirmClose: () => Promise<number>;
+  about: () => Promise<void>;
+  readStylesheet: (path: string, id?: string) => Promise<string>;
   readImage: (src: string) => Promise<string>;
   importImage: (data: string) => Promise<string>;
   importImages: (
@@ -98,7 +108,9 @@ let textFormat = draft?.format;
 let replacing = false;
 let name = draft?.name || "开始写作.md";
 let htmlMode: Mode = "split";
-let htmlPreviewRevision = 0;
+
+let distractionFree = false;
+let appliedNavigation: boolean | undefined;
 const currentMode = () =>
   fileKind(name) === "html" ? htmlMode : settings.mode;
 function availableModes(): Mode[] {
@@ -119,11 +131,22 @@ let active = true,
   locked = false;
 const icons = { sidebar: "▤", focus: "▱", split: "◫", source: "‹›" };
 $("#app").innerHTML =
-  `<header class="titlebar"><div class="brand"><img class="brand-mark brand-icon" src="./favicon.svg" alt="Quil"> Quil <span class="version">一个安静的写作空间</span></div><div id="filename"></div><button id="save" class="quiet">保存 <kbd>⌘ S</kbd></button></header>
-<div class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON / HTML 文件">打开</button><span class="tool-separator"></span><button data-format="heading" title="标题">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button></div></div>
-<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT、JSON 或 HTML，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span id="preview-label">实时预览 · 只读</span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
-<footer><div><span class="local-dot"></span><span id="save-status">已在本地恢复</span></div><div><span id="position"></span><span id="word-count"></span><button type="button" id="format-status" disabled>Markdown</button><span id="encoding-status">UTF-8</span></div></footer>
-<div id="menu" hidden><div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><label><input type="checkbox" id="remote-images">加载当前文档的 HTTPS 图片</label><button id="save-as">另存为…</button><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json,.html,.htm" hidden>`;
+  `<header id="titlebar" class="titlebar"><div class="brand"><img class="brand-mark brand-icon" src="./favicon.svg" alt="Quil"> Quil <span class="version">一个安静的写作空间</span></div><div id="filename"></div><button id="save" class="quiet">保存 <kbd>⌘ S</kbd></button></header>
+<div id="toolbar" class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏" aria-controls="sidebar">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON / HTML 文件">打开</button><span class="tool-separator"></span><button data-format="heading" title="标题">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button></div></div>
+<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT、JSON 或 HTML，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span class="preview-actions"><span id="preview-label" aria-live="polite">实时预览 · 只读</span><span id="html-preview-controls" hidden><button type="button" id="preview-pause" aria-pressed="false">暂停自动刷新</button><button type="button" id="preview-refresh">刷新预览</button></span></span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
+<footer><div class="save-info"><span class="local-dot"></span><span id="save-status">已在本地恢复</span></div><div class="status-details"><span id="position"></span><span id="word-count"></span><button type="button" id="format-status" disabled>Markdown</button><span id="encoding-status">UTF-8</span></div><div class="layout-controls"><button type="button" id="navigation-restore" aria-controls="titlebar toolbar" hidden>展开顶部导航</button><button type="button" id="sidebar-compact-toggle" aria-controls="sidebar" hidden>收起侧边栏</button><button type="button" id="distraction-free" aria-pressed="false" title="纯享模式（Cmd/Ctrl+Shift+Enter）">纯享模式</button></div></footer>
+<div id="menu" hidden><div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="navigation-collapse" aria-controls="titlebar toolbar">收起顶部导航</button><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><label><input type="checkbox" id="remote-images">加载当前文档的 HTTPS 图片</label><button id="save-as">另存为…</button><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json,.html,.htm" hidden>`;
+const htmlPreview = createHtmlPreviewPane(
+  $("#preview"),
+  $<HTMLButtonElement>("#preview-pause"),
+  $("#preview-label"),
+  readLocalImage,
+  async (path) => window.quil?.readStylesheet(path, sessionId),
+  () => {
+    if (distractionFree && !document.querySelector("dialog[open]"))
+      toggleDistractionFree();
+  },
+);
 const languageConfig = new Compartment();
 const lineConfig = new Compartment(),
   readonlyConfig = new Compartment();
@@ -164,6 +187,7 @@ function configureFormat() {
     .forEach((button) => {
       button.disabled = !active || (kind !== "markdown" && kind !== "html");
     });
+  $("#html-preview-controls").hidden = kind !== "html";
   $("#preview-label").textContent =
     kind === "html" ? "静态预览" : "实时预览 · 只读";
   $("#export-md").hidden = kind === "html";
@@ -463,7 +487,7 @@ function showsPreview(mode = currentMode()) {
 }
 function schedulePreview() {
   clearTimeout(previewTimer);
-  htmlPreviewRevision++;
+  htmlPreview.cancel();
   if (!showsPreview() || !active) return;
   const large = view.state.doc.length > 500000;
   if (large) $("#save-status").textContent = "大文档预览可能延迟";
@@ -473,28 +497,12 @@ function updatePreview() {
   if (!showsPreview() || !active) return;
   const preview = $("#preview");
   if (fileKind(name) === "html") {
-    const revision = ++htmlPreviewRevision;
-    const isCurrent = () => active && revision === htmlPreviewRevision;
-    let frame = preview.querySelector<HTMLIFrameElement>("iframe");
-    if (!frame) {
-      frame = document.createElement("iframe");
-      frame.title = "HTML 静态预览";
-      frame.setAttribute("sandbox", "");
-      preview.replaceChildren(frame);
-    }
-    const target = frame;
-    void renderHtmlPreview(view.state.doc.toString(), readLocalImage, isCurrent)
-      .then((output) => {
-        if (output !== undefined && isCurrent()) target.srcdoc = output;
-      })
-      .catch(() => {
-        if (isCurrent()) toast("HTML 预览失败，请检查文档结构。");
-      });
+    void htmlPreview.show(view.state.doc);
     return;
   }
   if (fileKind(name) !== "markdown") return;
   preview.querySelector("iframe")?.remove();
-  patchPreview(preview, renderMarkdown(view.state.doc.toString(), true));
+  patchPreview(preview, parsedMarkdown(view.state.doc).render());
   void Promise.all([renderDiagrams(preview), hydrateImages(preview)]).then(() =>
     scrollSync.refresh(),
   );
@@ -573,9 +581,12 @@ function setMode(mode: Mode) {
   $("#sync-label").hidden = mode !== "split" || kind !== "markdown";
   $("#editor-label").hidden = mode === "focus";
   clearTimeout(previewTimer);
-  htmlPreviewRevision++;
   if (showsPreview(mode)) updatePreview();
-  else $("#preview").replaceChildren();
+  else {
+    htmlPreview.invalidate();
+    if (mode === "source") releaseParsedMarkdown();
+    $("#preview").replaceChildren();
+  }
   requestAnimationFrame(() => {
     if (epoch !== modeEpoch) return;
     view.dispatch({
@@ -599,7 +610,26 @@ function cycle() {
   setMode(modes[(modes.indexOf(currentMode()) + 1) % modes.length]);
 }
 function applyLayout() {
-  $("#sidebar").hidden = !settings.sidebar;
+  const navigationVisible = settings.navigation && !distractionFree;
+  const sidebarVisible = settings.sidebar && !distractionFree;
+  $("#app").classList.toggle("navigation-collapsed", !navigationVisible);
+  $("#app").classList.toggle("distraction-free", distractionFree);
+  $("#titlebar").hidden = !navigationVisible;
+  $("#toolbar").hidden = !navigationVisible;
+  $("#sidebar").hidden = !sidebarVisible;
+  $("#sidebar-toggle").setAttribute("aria-expanded", String(sidebarVisible));
+  const compactSidebar = $("#sidebar-compact-toggle");
+  compactSidebar.hidden = navigationVisible || distractionFree;
+  compactSidebar.textContent = sidebarVisible ? "收起侧边栏" : "展开侧边栏";
+  compactSidebar.setAttribute("aria-expanded", String(sidebarVisible));
+  $("#navigation-restore").hidden = navigationVisible || distractionFree;
+  const toggle = $("#distraction-free");
+  toggle.textContent = distractionFree ? "退出纯享模式" : "纯享模式";
+  toggle.setAttribute("aria-pressed", String(distractionFree));
+  if (appliedNavigation !== navigationVisible) {
+    appliedNavigation = navigationVisible;
+    void window.quil?.setNavigationVisible(navigationVisible).catch(() => {});
+  }
   $("#workspace").style.setProperty("--ratio", `${settings.ratio * 100}%`);
   $("#workspace").classList.toggle("typewriter", settings.typewriter);
   $("#workspace").classList.toggle("dim", settings.dim);
@@ -653,7 +683,7 @@ async function save(saveAs = false, fromReplacement = false) {
         template.innerHTML = renderMarkdown(text);
       const images =
         saveAs && fileKind(name) === "html"
-          ? htmlImageSources(text)
+          ? htmlResourceSources(text)
           : localImageSources(template.content);
       const result = await window.quil.save(
         text,
@@ -670,6 +700,7 @@ async function save(saveAs = false, fromReplacement = false) {
       });
       configureFormat();
       resetAssets();
+      htmlPreview.invalidate();
       setMode(currentMode());
       void hydrateImages(view.dom);
       schedulePreview();
@@ -758,6 +789,7 @@ function locationReloadDocument(
   dirty = prepared.changed;
   name = filename;
   htmlMode = "split";
+  htmlPreview.reset();
   $("#preview").replaceChildren();
   view.setState(prepared.state);
   $("#empty").hidden = true;
@@ -952,6 +984,7 @@ kinds.onchange = async () => {
         ".md");
     dirty = true;
     htmlMode = "split";
+    htmlPreview.reset();
     resetAssets();
     view.dispatch({
       effects: languageConfig.reconfigure(languageExtensions()),
@@ -1082,11 +1115,38 @@ $("#save").onclick = () => void save();
 $("#search").onclick = () => {
   openSearchPanel(view);
 };
-$("#sidebar-toggle").onclick = () => {
+function toggleSidebar() {
   settings.sidebar = !settings.sidebar;
   applyLayout();
   persist();
-};
+}
+function setNavigation(visible: boolean) {
+  settings.navigation = visible;
+  $("#menu").hidden = true;
+  applyLayout();
+  persist();
+  $(visible ? "#more" : "#navigation-restore").focus();
+}
+function toggleDistractionFree() {
+  distractionFree = !distractionFree;
+  $("#menu").hidden = true;
+  applyLayout();
+  if (
+    active &&
+    !$("#editor-pane").hidden &&
+    !(fileKind(name) === "html" && currentMode() === "focus")
+  )
+    view.focus();
+  else $("#distraction-free").focus();
+}
+$("#sidebar-toggle").onclick = toggleSidebar;
+$("#sidebar-compact-toggle").onclick = toggleSidebar;
+$("#navigation-collapse").onclick = () => setNavigation(false);
+$("#navigation-restore").onclick = () => setNavigation(true);
+$("#distraction-free").onclick = toggleDistractionFree;
+$("#preview-pause").onclick = () => void htmlPreview.toggle(view.state.doc);
+$("#preview-refresh").onclick = () =>
+  void htmlPreview.show(view.state.doc, true);
 $("#more").onclick = () => {
   $("#menu").hidden = !$("#menu").hidden;
 };
@@ -1119,7 +1179,7 @@ $("#close").onclick = async () => {
     active = false;
     clearTimeout(draftTimer);
     clearTimeout(previewTimer);
-    htmlPreviewRevision++;
+    htmlPreview.reset();
     $("#empty").hidden = false;
     $("#workspace").dataset.mode = "empty";
     $("#preview").replaceChildren();
@@ -1184,10 +1244,21 @@ $<HTMLInputElement>("#readonly").onchange = (event) => {
   });
 };
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") $("#menu").hidden = true;
+  if (event.defaultPrevented || event.isComposing || view.composing) return;
+  if (event.key === "Escape") {
+    if (!$("#menu").hidden) $("#menu").hidden = true;
+    else if (distractionFree && !document.querySelector("dialog[open]")) {
+      event.preventDefault();
+      toggleDistractionFree();
+    }
+  }
   if (!(event.metaKey || event.ctrlKey)) return;
   const key = event.key.toLowerCase();
-  if (key === "p" && event.shiftKey) {
+  if (key === "enter" && event.shiftKey) {
+    event.preventDefault();
+    if (!event.repeat && !document.querySelector("dialog[open]"))
+      toggleDistractionFree();
+  } else if (key === "p" && event.shiftKey) {
     event.preventDefault();
     cycle();
   } else if (key === "s") {
@@ -1202,10 +1273,35 @@ document.addEventListener("keydown", (event) => {
   }
 });
 window.addEventListener("beforeunload", () => saveDraft());
+let closing = false;
+async function closeWindow() {
+  const desktop = window.quil!;
+  if (closing) return;
+  if (saving || replacing) {
+    toast("请等待当前文件操作完成后再关闭。");
+    return;
+  }
+  closing = true;
+  replacing = true;
+  try {
+    const recovered = await saveDraft();
+    if (recovered || !dirty) {
+      await desktop.closeReady();
+      return;
+    }
+    const choice = await desktop.confirmClose();
+    if (
+      choice === 2 ||
+      ((choice === 0 || choice === 1) && (await save(choice === 1, true)))
+    )
+      await desktop.closeReady();
+  } finally {
+    replacing = closing = false;
+  }
+}
 window.quil?.onCommand(async (command) => {
   if (command === "flush-close") {
-    if (await saveDraft()) await window.quil!.closeReady();
-    else toast("恢复日志写入失败，请先保存文件再关闭。");
+    await closeWindow();
     return;
   }
   if (command === "save") void save();
@@ -1214,6 +1310,8 @@ window.quil?.onCommand(async (command) => {
   if (command === "open") void open();
   if (command === "new") newDocument();
   if (command === "cycle") cycle();
+  if (command === "distraction-free") toggleDistractionFree();
+  if (command === "about") await window.quil!.about();
   if (command === "undo") undo(view);
   if (command === "redo") redo(view);
 });
@@ -1224,8 +1322,6 @@ updateOutline();
 applyLayout();
 setMode(currentMode());
 saveDraft();
-// Stable format boundary: future formats can provide their own renderer without owning editor history.
-void markdownFormat;
 if (import.meta.env.DEV)
   Object.assign(window, {
     __quil: {
