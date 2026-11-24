@@ -8,6 +8,8 @@
 
 推送 `v*` 标签触发 `.github/workflows/release.yml`：macOS（arm64/x64 的 DMG+ZIP）、Windows（NSIS）、Linux（AppImage）自动构建并创建 GitHub prerelease，附 [安装指引](INSTALL.md)。该通道产物明确标注「开发预览版、未签名未公证」，仅用于小范围体验，不替代下方正式发布门槛。
 
+各平台通过测试后直接把安装包上传到 Release 草稿。所有平台上传完成后，工作流校验附件并生成 SHA-256 校验文件。检查成功后可发布草稿。如果打包失败，可在 Actions 的 Release 工作流输入已有标签重新构建，保留原标签指向的源码。
+
 ## 正式签名、公证
 
 `npm run release` 是发布前置检查入口，不会上传或自动发布。macOS 要求安全注入 `CSC_LINK`、`CSC_KEY_PASSWORD`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；Windows 要求 `CSC_LINK`、`CSC_KEY_PASSWORD`。缺失时立即失败。证书及密码不得提交到代码库。macOS 开启 hardened runtime、强制签名及 notarization。签名后的应用仍需在干净机器执行 Gatekeeper/安装测试。

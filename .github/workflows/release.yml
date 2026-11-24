@@ -2,10 +2,48 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build
+        required: true
+        type: string
 permissions:
-  contents: write
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+env:
+  GH_REPO: ${{ github.repository }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      commit: ${{ steps.draft.outputs.commit }}
+    steps:
+      - name: Resolve tag and prepare a private draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq '.sha')
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft'); then
+            [[ "$draft" == true ]] || { echo "Refusing to modify a published release"; exit 1; }
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft --prerelease \
+              --title "Quil $RELEASE_TAG" --notes "未签名的开发预览版。发布前请检查三平台测试和 SHA-256 校验文件。"
+          fi
   build:
+    needs: prepare
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -16,6 +54,9 @@ jobs:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -26,8 +67,12 @@ jobs:
       - run: npm test
       - name: Verify tag matches package version
         shell: bash
-        run: node -e 'if (process.env.GITHUB_REF_NAME !== "v" + require("./package.json").version) process.exit(1)'
-      - run: npm run build
+        run: node -e 'if (process.env.RELEASE_TAG !== "v" + require("./package.json").version) process.exit(1)'
+      - name: Build the tagged source
+        shell: bash
+        env:
+          RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: GITHUB_SHA="$RELEASE_COMMIT" GITHUB_REF_TYPE=tag npm run build
       - name: Native desktop tests (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/desktop-smoke.mjs
@@ -54,46 +99,43 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: npx electron-builder --linux AppImage --x64 --publish never --config.artifactName='Quil-${version}-linux-x64.${ext}'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ runner.os }}
-          path: |
-            release/*.dmg
-            release/*.zip
-            release/*.exe
-            release/*.AppImage
-          if-no-files-found: error
-          retention-days: 7
-  publish:
+      - name: Upload installers to the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" == true ]]
+          version="${RELEASE_TAG#v}"
+          case "$RUNNER_OS" in
+            macOS) files=("release/Quil-$version-mac-arm64.dmg" "release/Quil-$version-mac-arm64.zip"
+                          "release/Quil-$version-mac-x64.dmg" "release/Quil-$version-mac-x64.zip");;
+            Windows) files=("release/Quil-$version-win-x64.exe");;
+            Linux) files=("release/Quil-$version-linux-x64.AppImage");;
+          esac
+          for file in "${files[@]}"; do test -s "$file"; done
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+
+  verify:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: release-*
-          merge-multiple: true
-          path: artifacts
-      - name: Generate checksums
+      - name: Verify uploaded files and add checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: cd artifacts && sha256sum * > SHA256SUMS.txt
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*
-          prerelease: true
-          draft: true
-          fail_on_unmatched_files: true
-          body: |
-            ## Quil ${{ github.ref_name }} 开发预览版
-
-            未签名、未公证的预览体验包，当前仓库私有，下载需要访问权限；也可由维护者直接分发安装包与校验和。文档与草稿默认保存在本地。Markdown 可按文档启用远程图片，HTML 静态预览不发起远程请求。首次打开可能被系统安全机制拦截，属预期现象，请按[安装指引](https://github.com/JeremyCHEN2001/Quil-editor/blob/main/docs/INSTALL.md)操作。
-
-            | 系统 | 下载文件 |
-            | --- | --- |
-            | macOS Apple Silicon（M 系列芯片） | `Quil-*-mac-arm64.dmg` |
-            | macOS Intel | `Quil-*-mac-x64.dmg` |
-            | Windows 10/11 x64 | `Quil-*-win-x64.exe` |
-            | Linux x64 | `Quil-*-linux-x64.AppImage` |
-
-            - macOS：拖入「应用程序」后若提示无法打开 → 系统设置 → 隐私与安全性 → 仍要打开。
-            - Windows：SmartScreen 提示 → 更多信息 → 仍要运行。
+        run: |
+          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" == true ]]
+          release_id=$(gh release view "$RELEASE_TAG" --json apiUrl --jq '.apiUrl | split("/") | last')
+          gh api "repos/$GH_REPO/releases/$release_id/assets" --paginate \
+            --jq '.[] | select(.state == "uploaded" and .size > 0) | [.name, .digest] | @tsv' > "$RUNNER_TEMP/quil-assets.tsv"
+          version="${RELEASE_TAG#v}"
+          checksums="$RUNNER_TEMP/SHA256SUMS.txt"
+          for suffix in linux-x64.AppImage mac-arm64.dmg mac-arm64.zip mac-x64.dmg mac-x64.zip win-x64.exe; do
+            file="Quil-$version-$suffix"
+            digest=$(awk -F '\t' -v file="$file" '$1 == file { print $2 }' "$RUNNER_TEMP/quil-assets.tsv")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s  %s\n' "${digest#sha256:}" "$file"
+          done > "$checksums"
+          gh release upload "$RELEASE_TAG" "$checksums" --clobber
