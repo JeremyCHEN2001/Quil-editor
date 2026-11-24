@@ -10,6 +10,8 @@ const path = require("node:path");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const { Workspace } = require("./workspace.cjs");
+const { scanWorkspace } = require("./workspace-search.cjs");
+let workspaceScan;
 const { copyRelativeResources, cleanupFiles } = require("./asset-transfer.cjs");
 const workspace = new Workspace();
 const { RecoveryJournal } = require("./recovery.cjs");
@@ -275,6 +277,21 @@ ipcMain.handle("workspace:list", async (event, relative) => {
   verify(event);
   return workspace.list(relative);
 });
+ipcMain.handle("workspace:scan", async (event, request) => {
+  verify(event);
+  workspaceScan?.abort();
+  const controller = new AbortController();
+  workspaceScan = controller;
+  try {
+    return await scanWorkspace(workspace, request, controller.signal);
+  } finally {
+    if (workspaceScan === controller) workspaceScan = undefined;
+  }
+});
+ipcMain.handle("workspace:cancel-scan", (event) => {
+  verify(event);
+  workspaceScan?.abort();
+});
 ipcMain.handle("workspace:open", async (event, relative) => {
   verify(event);
   return readDocument(await workspace.document(relative));
@@ -513,6 +530,11 @@ if (singleInstance)
           submenu: [
             { label: "新建", click: command("new") },
             { label: "打开…", click: command("open") },
+            {
+              label: "快速打开…",
+              accelerator: "CmdOrCtrl+P",
+              click: command("quick-open"),
+            },
             { label: "保存", click: command("save") },
             { label: "另存为…", click: command("save-as") },
             { label: "以 GB18030 打开…", click: command("open-legacy") },
@@ -525,6 +547,11 @@ if (singleInstance)
           submenu: [
             { label: "撤销", click: command("undo") },
             { label: "重做", click: command("redo") },
+            {
+              label: "搜索工作区…",
+              accelerator: "CmdOrCtrl+Shift+F",
+              click: command("workspace-search"),
+            },
             { type: "separator" },
             { role: "cut" },
             { role: "copy" },
@@ -539,6 +566,11 @@ if (singleInstance)
         {
           label: "视图",
           submenu: [
+            {
+              label: "命令面板…",
+              accelerator: "CmdOrCtrl+K",
+              click: command("command-palette"),
+            },
             {
               label: "专注 → 分屏 → 源码（Cmd/Ctrl+Shift+P）",
               click: command("cycle"),

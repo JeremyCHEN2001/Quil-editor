@@ -124,5 +124,14 @@ export function setupFileTree(
       .catch((e) => notify(`无法恢复工作区：${e}`));
   refresh.onclick = () => void reload();
   window.addEventListener("focus", () => void reload());
-  return { refresh: reload };
+  return {
+    refresh: reload,
+    select: async (path: string) => {
+      selected = path;
+      const parts = path.split("/");
+      for (let i = 1; i < parts.length; i++)
+        expanded.add(parts.slice(0, i).join("/"));
+      await reload();
+    },
+  };
 }

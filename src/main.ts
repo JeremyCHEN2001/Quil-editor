@@ -54,6 +54,8 @@ import {
 import { setupFormatting } from "./formatting";
 import { setupObjects } from "./objects";
 import { setupFileTree, type WorkspaceBridge } from "./file-tree";
+import { createPicker, filterByWords, type PickerItem } from "./picker";
+import type { TreeEntry } from "./file-tree";
 import { setupScrollSync, sourcePosition, sourceTop } from "./scroll-sync";
 import {
   confirmReplacement,
@@ -62,6 +64,11 @@ import {
   type TextFormat,
 } from "./document-session";
 interface Desktop extends WorkspaceBridge {
+  scanWorkspace: (request: {
+    kind: "files" | "content";
+    query?: string;
+  }) => Promise<WorkspaceResults>;
+  cancelWorkspaceScan: () => Promise<void>;
   readRecovery: () => Promise<Draft | null>;
   writeRecovery: (record: Draft) => Promise<boolean>;
   closeReady: () => Promise<void>;
@@ -89,6 +96,21 @@ interface Desktop extends WorkspaceBridge {
   ) => Promise<{ name: string; format: TextFormat } | null>;
   exportFile: (content: string, extension: string) => Promise<boolean>;
   onCommand: (cb: (command: string) => void) => void;
+}
+interface SearchHit extends TreeEntry {
+  line?: number;
+  column?: number;
+  offset?: number;
+  ordinal?: number;
+  match?: string;
+  query?: string;
+  excerpt?: string;
+}
+interface WorkspaceResults {
+  items: SearchHit[];
+  limited: boolean;
+  skipped: number;
+  scanned: number;
 }
 declare global {
   interface Window {
@@ -309,6 +331,7 @@ function createState(text: string, filename = name) {
           queueMicrotask(highlightPreviewSearch);
         if (update.docChanged || update.selectionSet) {
           updateStatus();
+          if (!update.docChanged) updateOutlineSelection();
           if (
             settings.typewriter &&
             update.selectionSet &&
@@ -459,17 +482,14 @@ function updateOutline() {
   }
   const outline = $("#outline");
   outline.replaceChildren();
-  let fence = false,
-    count = 0;
-  for (let i = 1; i <= view.state.doc.lines; i++) {
-    const line = view.state.doc.line(i);
-    if (/^\s*(```|~~~)/.test(line.text)) fence = !fence;
-    if (fence) continue;
-    const match = /^(#{1,6})\s+(.+?)(?:\s+#+)?$/.exec(line.text);
-    if (!match) continue;
+  const headings = parsedMarkdown(view.state.doc).headings;
+  for (const heading of headings) {
+    const line = view.state.doc.line(heading.line);
     const button = document.createElement("button");
-    button.textContent = match[2];
-    button.style.paddingLeft = `${18 + (match[1].length - 1) * 13}px`;
+    button.textContent = heading.text;
+    button.title = `第 ${heading.line} 行 · ${heading.text}`;
+    button.dataset.line = String(heading.line);
+    button.style.paddingLeft = `${18 + (heading.level - 1) * 13}px`;
     button.onclick = () => {
       view.dispatch({
         selection: { anchor: line.from },
@@ -478,9 +498,25 @@ function updateOutline() {
       view.focus();
     };
     outline.append(button);
-    count++;
   }
-  $("#heading-count").textContent = String(count);
+  $("#heading-count").textContent = String(headings.length);
+  updateOutlineSelection();
+  if (currentMode() === "source") releaseParsedMarkdown();
+}
+function updateOutlineSelection() {
+  const line = view.state.doc.lineAt(view.state.selection.main.head).number;
+  const buttons = [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      "#outline button[data-line]",
+    ),
+  ];
+  const current = [...buttons]
+    .reverse()
+    .find((button) => Number(button.dataset.line) <= line);
+  for (const button of buttons) {
+    if (button === current) button.setAttribute("aria-current", "location");
+    else button.removeAttribute("aria-current");
+  }
 }
 function showsPreview(mode = currentMode()) {
   return mode === "split" || (mode === "focus" && fileKind(name) === "html");
@@ -1026,6 +1062,188 @@ const fileTree = setupFileTree(
     }),
   toast,
 );
+const picker = createPicker(toast);
+const cancelWorkspaceScan = () => {
+  void window.quil?.cancelWorkspaceScan().catch(() => {});
+};
+async function openSearchHit(hit: SearchHit) {
+  const opened = await replaceDocument(async () => {
+    await activateDocument(await window.quil!.openWorkspaceFile(hit.path));
+    if (hit.query) {
+      const source = view.state.doc.toString();
+      const pattern = new RegExp(
+        hit.query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        "giu",
+      );
+      let occurrence = 0,
+        selected: RegExpMatchArray | undefined;
+      for (const match of source.matchAll(pattern)) {
+        if (occurrence++ === hit.ordinal) {
+          selected = match;
+          break;
+        }
+      }
+      if (selected) {
+        // JSON may be formatted on open; match the occurrence in the displayed source.
+        const from = selected.index!;
+        if (fileKind(name) === "html") setMode("split");
+        view.dispatch({
+          selection: { anchor: from, head: from + selected[0].length },
+          effects: EditorView.scrollIntoView(from, { y: "center" }),
+        });
+        view.focus();
+        if (from !== hit.offset && fileKind(name) !== "json")
+          toast("文件内容已变化，已按关键词重新定位，请核对结果。");
+      } else toast("文件内容已变化，原搜索结果已不存在。");
+    }
+  });
+  if (opened) await fileTree.select(hit.path);
+}
+function workspaceNotice(result: WorkspaceResults) {
+  return `${result.limited ? " · 已达扫描/结果上限，结果可能不完整" : ""}${result.skipped ? ` · 已跳过 ${result.skipped} 个过大、编码不支持或无法读取的项目` : ""}`;
+}
+function quickOpen() {
+  if (!window.quil) {
+    toast("快速打开工作区文件需在桌面版使用。");
+    return;
+  }
+  let index: Promise<WorkspaceResults> | undefined;
+  picker.open(
+    "快速打开",
+    "搜索文件名或相对路径，空格分隔关键词",
+    async (query) => {
+      const result = await (index ??= window.quil!.scanWorkspace({
+        kind: "files",
+      }));
+      const matches = filterByWords(result.items, query, (entry) => entry.path);
+      return {
+        items: matches
+          .slice(0, 100)
+          .map((entry) => ({
+            title: entry.name,
+            detail: entry.path,
+            run: () => openSearchHit(entry),
+          })),
+        status: `${matches.length ? `找到 ${matches.length} 个文件${matches.length > 100 ? "，显示前 100 个，请继续输入以缩小范围" : ""}` : "没有匹配文件"}${workspaceNotice(result)}`,
+      };
+    },
+    cancelWorkspaceScan,
+  );
+}
+function searchWorkspace() {
+  if (!window.quil) {
+    toast("工作区全文搜索需在桌面版使用。");
+    return;
+  }
+  picker.open(
+    "搜索工作区",
+    "输入文本（忽略大小写，按字面搜索）",
+    async (query) => {
+      if (!query.trim())
+        return {
+          items: [],
+          status:
+            "搜索工作区磁盘上的 MD / TXT / JSON / HTML；未保存修改不会出现在结果中。",
+        };
+      const result = await window.quil!.scanWorkspace({
+        kind: "content",
+        query,
+      });
+      return {
+        items: result.items.map((hit) => ({
+          title: `${hit.path}:${hit.line}:${hit.column}`,
+          detail: hit.excerpt,
+          run: () => openSearchHit(hit),
+        })),
+        status: `找到 ${result.items.length} 处匹配 · 已扫描 ${result.scanned} 个文件 · 仅磁盘内容${workspaceNotice(result)}`,
+      };
+    },
+    cancelWorkspaceScan,
+  );
+}
+function commandPalette() {
+  const actions: (PickerItem & { keywords?: string })[] = [
+    {
+      title: "快速打开",
+      detail: "Cmd/Ctrl+P · 搜索工作区文件名",
+      keywords: "open file",
+      run: quickOpen,
+    },
+    {
+      title: "搜索工作区",
+      detail: "Cmd/Ctrl+Shift+F · 搜索磁盘文件内容",
+      keywords: "search find",
+      run: searchWorkspace,
+    },
+    { title: "打开文件", detail: "Cmd/Ctrl+O", run: () => open() },
+    { title: "打开文件夹", run: () => $("#open-folder").click() },
+    { title: "新建文档", detail: "Cmd/Ctrl+N", run: newDocument },
+    { title: "切换侧边栏", run: toggleSidebar },
+    {
+      title: settings.navigation ? "收起顶部导航" : "展开顶部导航",
+      run: () => setNavigation(!settings.navigation),
+    },
+    {
+      title: distractionFree ? "退出纯享模式" : "进入纯享模式",
+      detail: "Cmd/Ctrl+Shift+Enter",
+      run: toggleDistractionFree,
+    },
+    {
+      title: "教学文档",
+      keywords: "help",
+      run: () =>
+        document.querySelector<HTMLButtonElement>(".help-menu button")!.click(),
+    },
+  ];
+  if (active)
+    actions.push(
+      { title: "保存文档", detail: "Cmd/Ctrl+S", run: () => save() },
+      { title: "另存为", detail: "Cmd/Ctrl+Shift+S", run: () => save(true) },
+      {
+        title: "查找与替换",
+        detail: "Cmd/Ctrl+F · 当前文档",
+        run: () => {
+          if (fileKind(name) === "html" && currentMode() === "focus")
+            setMode("split");
+          openSearchPanel(view);
+        },
+      },
+      ...availableModes().map((mode) => ({
+        title: `${{ focus: "专注", split: "分屏", source: "源码" }[mode]}模式`,
+        run: () => setMode(mode),
+      })),
+    );
+  if (active && !locked && fileKind(name) === "json")
+    actions.push({ title: "格式化 JSON", run: () => formatJsonDocument() });
+  picker.open("命令面板", "搜索操作名称", async (query) => {
+    const matches = filterByWords(
+      actions,
+      query,
+      (action) =>
+        `${action.title} ${action.detail || ""} ${action.keywords || ""}`,
+    );
+    return {
+      items: matches,
+      status: matches.length ? `${matches.length} 个可用操作` : "没有匹配操作",
+    };
+  });
+}
+for (const [id, title, run] of [
+  ["quick-open", "快速打开", quickOpen],
+  ["workspace-search", "搜索工作区", searchWorkspace],
+] as const) {
+  const button = document.createElement("button");
+  button.id = id;
+  button.textContent = title;
+  button.onclick = run;
+  $("#file-tree").before(button);
+}
+const commandButton = document.createElement("button");
+commandButton.id = "command-palette";
+commandButton.textContent = "命令面板";
+commandButton.title = "命令面板（Cmd/Ctrl+K）";
+commandButton.onclick = commandPalette;
+$("#menu").prepend(commandButton);
 $("#preview").addEventListener("drop", (event) =>
   acceptImages(event.dataTransfer?.files, event),
 );
@@ -1245,6 +1463,7 @@ $<HTMLInputElement>("#readonly").onchange = (event) => {
 };
 document.addEventListener("keydown", (event) => {
   if (event.defaultPrevented || event.isComposing || view.composing) return;
+  if (document.querySelector("dialog[open]")) return;
   if (event.key === "Escape") {
     if (!$("#menu").hidden) $("#menu").hidden = true;
     else if (distractionFree && !document.querySelector("dialog[open]")) {
@@ -1258,6 +1477,15 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (!event.repeat && !document.querySelector("dialog[open]"))
       toggleDistractionFree();
+  } else if (key === "p" && !event.shiftKey) {
+    event.preventDefault();
+    quickOpen();
+  } else if (key === "k" && !event.shiftKey) {
+    event.preventDefault();
+    commandPalette();
+  } else if (key === "f" && event.shiftKey) {
+    event.preventDefault();
+    searchWorkspace();
   } else if (key === "p" && event.shiftKey) {
     event.preventDefault();
     cycle();
@@ -1307,6 +1535,10 @@ window.quil?.onCommand(async (command) => {
     await closeWindow();
     return;
   }
+  if (document.querySelector("dialog[open]")) return;
+  if (command === "quick-open") quickOpen();
+  if (command === "workspace-search") searchWorkspace();
+  if (command === "command-palette") commandPalette();
   if (command === "save") void save();
   if (command === "save-as") void save(true);
   if (command === "open-legacy") void open("GB18030");

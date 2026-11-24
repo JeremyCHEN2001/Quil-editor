@@ -62,7 +62,27 @@ try {
     });
   }, workspaceDir);
   await page.locator("#open-folder").click();
-  await page.locator('.tree-entry[data-path="chapters"]').click();
+  await page.locator("#quick-open").click();
+  const quickInput = page.getByRole("combobox", { name: "快速打开" });
+  await quickInput.fill("chapters child");
+  await expect(page.locator("#navigation-results [role=option]")).toHaveCount(
+    1,
+  );
+  await quickInput.press("Enter");
+  await expect(
+    page.locator('.tree-entry[data-path="chapters/child.md"]'),
+  ).toHaveAttribute("aria-current", "page");
+  await page.locator("#workspace-search").click();
+  const searchInput = page.getByRole("combobox", { name: "搜索工作区" });
+  await searchInput.fill("Original content");
+  await expect(page.locator("#navigation-results [role=option]")).toHaveCount(
+    1,
+  );
+  await searchInput.press("Enter");
+  await expect(page.locator("#filename")).toHaveText("original.md");
+  // The selection must survive activation of a real file via the sandboxed IPC bridge.
+  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await expect(page.locator("#position")).toContainText("行 3");
   await page.locator('.tree-entry[data-path="chapters/child.md"]').click();
   await page.getByRole("radio", { name: "分屏模式" }).click();
   await page.waitForFunction(

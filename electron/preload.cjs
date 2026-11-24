@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("quil", {
   currentWorkspace: () => ipcRenderer.invoke("workspace:current"),
   chooseWorkspace: () => ipcRenderer.invoke("workspace:choose"),
   listDirectory: (path) => ipcRenderer.invoke("workspace:list", path),
+  scanWorkspace: (request) => ipcRenderer.invoke("workspace:scan", request),
+  cancelWorkspaceScan: () => ipcRenderer.invoke("workspace:cancel-scan"),
   openWorkspaceFile: (path) => ipcRenderer.invoke("workspace:open", path),
   readStylesheet: (src, id) => ipcRenderer.invoke("asset:stylesheet", src, id),
   readImage: (src) => ipcRenderer.invoke("asset:read", src),

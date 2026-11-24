@@ -158,6 +158,26 @@ function parseDocument(text: string) {
   });
   const references = JSON.stringify(env.references ?? {});
   return {
+    headings: tokens.flatMap((token, index) => {
+      if (token.type !== "heading_open" || !token.map) return [];
+      const inline = tokens[index + 1];
+      const text = (inline?.children || [])
+        .map((child) =>
+          ["text", "code_inline", "math_inline", "image"].includes(child.type)
+            ? child.content
+            : ["softbreak", "hardbreak"].includes(child.type)
+              ? " "
+              : "",
+        )
+        .join("");
+      return [
+        {
+          line: token.map[0] + 1,
+          level: Number(token.tag.slice(1)),
+          text: text || "（空标题）",
+        },
+      ];
+    }),
     blocks: groups.map(({ fromLine, toLine, start }, index) => ({
       fromLine,
       toLine,

@@ -1,0 +1,230 @@
+import { test, expect } from "@playwright/test";
+
+test("command palette is keyboard accessible, format aware and restores focus in pure mode", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+k");
+  const input = page.getByRole("combobox", { name: "命令面板" });
+  await expect(input).toBeFocused();
+  await input.fill("分屏");
+  await expect(
+    page.locator("#navigation-results").getByRole("option"),
+  ).toHaveCount(1);
+  await input.press("Enter");
+  await expect(page.getByRole("radio", { name: "分屏模式" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await page.locator("#distraction-free").click();
+  await page.keyboard.press("ControlOrMeta+k");
+  await input.fill("没有这样的操作");
+  await expect(
+    page.locator("#navigation-results").getByRole("option"),
+  ).toHaveCount(0);
+  await expect(page.locator("#navigation-status")).toHaveText("没有匹配操作");
+  await input.press("Escape");
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  await expect(page.locator("#toolbar")).toBeHidden();
+  await expect(page.locator(".cm-content")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#toolbar")).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).__quil.locationReloadDocument('{"x":1}', "test.json"),
+  );
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(
+    page
+      .locator("#navigation-results")
+      .getByRole("option")
+      .filter({ hasText: "格式化 JSON" }),
+  ).toHaveCount(1);
+  await expect(
+    page
+      .locator("#navigation-results")
+      .getByRole("option")
+      .filter({ hasText: "分屏模式" }),
+  ).toHaveCount(0);
+  await input.fill("教学");
+  await expect(
+    page.locator("#navigation-results").getByRole("option"),
+  ).toHaveCount(1);
+  await input.press("Enter");
+  await expect(page.locator(".tutorial-dialog")).toBeVisible();
+});
+
+test("outline follows Markdown parsing, includes setext and ignores mixed fences", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const source =
+    "Title **bold**\n===\n\n````md\n# not a heading\n```\n## still code\n````\n\n  ## [Link](https://example.com) and `code`\n\nSubtitle\n---\n\n> ### Quoted\n\nEnd";
+  await page.evaluate(
+    (source) =>
+      (window as any).__quil.locationReloadDocument(source, "outline.md"),
+    source,
+  );
+  await expect(page.locator("#outline button")).toHaveText([
+    "Title bold",
+    "Link and code",
+    "Subtitle",
+    "Quoted",
+  ]);
+  await page.locator("#outline button").nth(2).click();
+  await expect(page.locator("#outline [aria-current=location]")).toHaveText(
+    "Subtitle",
+  );
+  expect(
+    await page.evaluate(
+      () => (window as any).__quil.view.state.selection.main.head,
+    ),
+  ).toBe(source.indexOf("Subtitle"));
+  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.evaluate(() => {
+    const v = (window as any).__quil.view;
+    v.dispatch({
+      changes: { from: 0, to: v.state.doc.length, insert: "# Changed\n" },
+    });
+  });
+  await expect(page.locator("#outline button")).toHaveText(["Changed"]);
+});
+
+test.describe("workspace navigation", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as any;
+      const entries = [
+        "draft.md",
+        "nested/notes.txt",
+        "data.json",
+        "page.html",
+      ].map((path) => ({
+        path,
+        name: path.split("/").pop(),
+        directory: false,
+      }));
+      w.opened = [];
+      w.choice = 2;
+      w.quil = {
+        readRecovery: async () => null,
+        writeRecovery: async () => true,
+        reset: async () => "start",
+        setNavigationVisible: async () => {},
+        onCommand: () => {},
+        activate: async () => {},
+        cancelWorkspaceScan: async () => {},
+        confirmReplace: async () => w.choice,
+        currentWorkspace: async () => ({ name: "Notes", entries }),
+        listDirectory: async () => entries,
+        scanWorkspace: async ({ kind, query }: any) => {
+          if (kind === "files")
+            return { items: entries, scanned: 4, skipped: 0, limited: false };
+          if (query === "slow") await new Promise((r) => setTimeout(r, 650));
+          return {
+            items: [
+              {
+                ...entries[2],
+                line: 1,
+                column: 7,
+                offset: 6,
+                ordinal: 1,
+                query: "needle",
+                match: "needle",
+                excerpt: query === "slow" ? "OLD" : "needle",
+              },
+            ],
+            scanned: 4,
+            skipped: 1,
+            limited: true,
+          };
+        },
+        openWorkspaceFile: async (path: string) => {
+          w.opened.push(path);
+          return {
+            text:
+              path === "data.json"
+                ? '{"a":"needle","b":"needle"}'
+                : "# Content",
+            name: path.split("/").pop(),
+            sessionId: path,
+            format: { encoding: "UTF-8", bom: false, newline: "\n" },
+          };
+        },
+      };
+    });
+    await page.goto("/");
+    await expect(page.locator(".cm-content")).toBeVisible();
+  });
+
+  test("quick open filters nested paths, navigates via keyboard and protects unsaved content", async ({
+    page,
+  }) => {
+    await page.keyboard.press("ControlOrMeta+p");
+    const input = page.getByRole("combobox", { name: "快速打开" });
+    await expect(
+      page.locator("#navigation-results").getByRole("option"),
+    ).toHaveCount(4);
+    await input.fill("nested txt");
+    await expect(
+      page.locator("#navigation-results").getByRole("option"),
+    ).toHaveCount(1);
+    await input.press("Enter");
+    await expect(page.locator("#filename")).toHaveText("notes.txt");
+    await page.locator(".cm-content").press("End");
+    await page.keyboard.insertText(" keep me");
+    await page.keyboard.press("ControlOrMeta+p");
+    await expect(
+      page.locator("#navigation-results").getByRole("option"),
+    ).toHaveCount(4);
+    await input.press("ArrowDown");
+    await expect(
+      page.locator("#navigation-results").getByRole("option").nth(1),
+    ).toHaveAttribute("aria-selected", "true");
+    await input.press("Enter");
+    await expect(page.locator("#filename")).toHaveText("• notes.txt");
+    expect(await page.evaluate(() => (window as any).opened)).toEqual([
+      "nested/notes.txt",
+    ]);
+    await expect(page.locator(".cm-content")).toContainText("keep me");
+  });
+
+  test("workspace search rejects stale responses and locates a JSON match after formatting", async ({
+    page,
+  }) => {
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    const input = page.getByRole("combobox", { name: "搜索工作区" });
+    await expect(page.locator("#navigation-status")).toContainText(
+      "未保存修改",
+    );
+    await input.fill("slow");
+    await page.waitForTimeout(230);
+    await input.fill("needle");
+    await expect(
+      page.locator("#navigation-results").getByRole("option"),
+    ).toContainText("needle");
+    await page.waitForTimeout(700);
+    await expect(
+      page.locator("#navigation-results").getByRole("option"),
+    ).not.toContainText("OLD");
+    await expect(page.locator("#navigation-status")).toContainText(
+      "结果可能不完整",
+    );
+    await expect(page.locator("#navigation-status")).toContainText("已跳过 1");
+    await input.press("Enter");
+    await expect(page.locator("#filename")).toContainText("data.json");
+    const selected = await page.evaluate(() => {
+      const v = (window as any).__quil.view;
+      return {
+        from: v.state.selection.main.from,
+        text: v.state.sliceDoc(
+          v.state.selection.main.from,
+          v.state.selection.main.to,
+        ),
+        source: v.state.doc.toString(),
+      };
+    });
+    expect(selected.text).toBe("needle");
+    expect(selected.from).toBe(selected.source.lastIndexOf("needle"));
+  });
+});
