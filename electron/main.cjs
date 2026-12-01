@@ -7,6 +7,7 @@ const {
   session,
 } = require("electron");
 const path = require("node:path");
+const { createReadStream } = require("node:fs");
 const fs = require("node:fs/promises");
 const { pathToFileURL } = require("node:url");
 const { Workspace } = require("./workspace.cjs");
@@ -33,6 +34,11 @@ app.on("second-instance", () => {
   if (win.isMinimized()) win.restore();
   win.focus();
 });
+let rendererReady = false;
+ipcMain.on("app:ready", (event) => {
+  verify(event);
+  rendererReady = true;
+});
 let win,
   currentPath = null,
   lastSaved = null;
@@ -48,6 +54,16 @@ function verify(event) {
 function validate(text) {
   if (typeof text !== "string" || Buffer.byteLength(text) > 100 * 1024 * 1024)
     throw Error("文件内容过大或格式无效");
+}
+async function fileDigest(file) {
+  try {
+    const hash = createHash("sha256");
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    return hash.digest("hex");
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
 }
 async function atomicWrite(file, text, check = async () => {}) {
   const temp = file + ".quil-" + randomUUID() + ".tmp";
@@ -103,7 +119,28 @@ async function restoreContext() {
 }
 ipcMain.handle("recovery:read", async (event) => {
   verify(event);
-  const record = await journal.read();
+  const record = await journal.recover(async (fallback, backup) => {
+    const { response } = await dialog.showMessageBox(win, {
+      type: "warning",
+      message: fallback
+        ? "部分恢复日志无法读取，有一份可用备份。"
+        : "无法读取原来的草稿。",
+      detail: "可以重试，或保留整个原日志目录后继续。保留位置：" + backup,
+      buttons: [
+        "重试",
+        fallback ? "保留日志并使用备份" : "保留日志并新建草稿",
+        "退出",
+      ],
+      defaultId: 0,
+      cancelId: 2,
+    });
+    if (response === 2) {
+      allowClose = true;
+      win.close();
+      throw Error("已取消恢复");
+    }
+    return response === 0 ? "retry" : "preserve";
+  });
   if (record) {
     currentPath = record.file || null;
     lastSaved = record.hash || null;
@@ -230,6 +267,7 @@ async function readDocument(file, encoding) {
     name: path.basename(file),
     format: decoded.format,
     sessionId: pendingDocument.id,
+    version: pendingDocument.baseline,
   };
 }
 ipcMain.handle("document:activate", (event, id) => {
@@ -387,16 +425,15 @@ ipcMain.handle(
           return result.filePath;
         });
       }
+      expectedHash = await fileDigest(target);
       if (target === currentPath && lastSaved !== null) {
-        const disk = await fs.readFile(target).catch((e) => {
-          if (e.code === "ENOENT") return null;
-          throw e;
-        });
-        expectedHash = disk ? digest(disk) : null;
         if (expectedHash !== lastSaved) {
           const { response } = await dialog.showMessageBox(win, {
             type: "warning",
-            message: disk ? "文件已被其他程序修改" : "原文件已移动或删除",
+            message:
+              expectedHash !== null
+                ? "文件已被其他程序修改"
+                : "原文件已移动或删除",
             detail: "是否将当前内容写入原路径？",
             buttons: ["取消", "写入"],
             defaultId: 0,
@@ -438,12 +475,7 @@ ipcMain.handle(
       )
         return null;
       await atomicWrite(target, bytes, async () => {
-        if (expectedHash === undefined) return;
-        const latest = await fs.readFile(target).catch((e) => {
-          if (e.code !== "ENOENT") throw e;
-          return null;
-        });
-        if ((latest ? digest(latest) : null) !== expectedHash)
+        if ((await fileDigest(target)) !== expectedHash)
           throw Error("文件在保存期间再次变化，请重试。");
       });
       format = { ...nextFormat, mixed: false };
@@ -504,7 +536,7 @@ if (singleInstance)
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     win.webContents.on("will-navigate", (event) => event.preventDefault());
     win.on("close", (event) => {
-      if (!allowClose && !win.webContents.isCrashed()) {
+      if (rendererReady && !allowClose && !win.webContents.isCrashed()) {
         event.preventDefault();
         win.webContents.send("command", "flush-close");
       }

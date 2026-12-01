@@ -37,7 +37,10 @@ try {
     utf16,
     Buffer.from("\ufeff中文\r\n文字", "utf16le").swap16(),
   );
-  await fs.writeFile(note, "# Images\n\n![source](pixel.png)\n");
+  await fs.writeFile(
+    note,
+    "# Images\n\n![source](pixel.png)\n![missing](missing.png)\n",
+  );
   await fs.writeFile(
     path.join(root, "pixel.png"),
     Buffer.from(pixel, "base64"),
@@ -120,6 +123,42 @@ try {
   }, pixel);
   await expect(page.locator(".cm-content")).toContainText("![three.png]");
   assert.equal((await fs.readdir(path.join(root, "assets"))).length, 3);
+  for (const scenario of ["created", "modified", "deleted"]) {
+    const folder = path.join(root, "conflict-" + scenario);
+    await fs.mkdir(folder);
+    const target = path.join(folder, "saved.md");
+    if (scenario !== "created") await fs.writeFile(target, "before");
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
+      dialog.showMessageBox = () =>
+        new Promise((resolve) => {
+          globalThis.resumeQuilSave = () => {
+            delete globalThis.resumeQuilSave;
+            resolve({ response: 1 });
+          };
+        });
+    }, target);
+    await page.evaluate(() => {
+      document.querySelector("#toast").textContent = "";
+    });
+    await page.keyboard.press("ControlOrMeta+Shift+s");
+    await expect
+      .poll(() => app.evaluate(() => !!globalThis.resumeQuilSave))
+      .toBe(true);
+    if (scenario === "deleted") await fs.unlink(target);
+    else await fs.writeFile(target, "external");
+    await app.evaluate(() => globalThis.resumeQuilSave());
+    await expect(page.locator("#toast")).toContainText("保存期间再次变化");
+    if (scenario === "deleted")
+      await assert.rejects(fs.stat(target), { code: "ENOENT" });
+    else assert.equal(await fs.readFile(target, "utf8"), "external");
+    await assert.rejects(fs.stat(path.join(folder, "pixel.png")), {
+      code: "ENOENT",
+    });
+    assert.deepEqual(await fs.readdir(path.join(folder, "assets")), []);
+    await expect(filename()).toContainText("notes.md");
+  }
+  await choose(1);
   await app.evaluate(({ dialog }, selection) => {
     dialog.showSaveDialog = async () => ({
       canceled: false,

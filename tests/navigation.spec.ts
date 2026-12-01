@@ -127,7 +127,10 @@ test.describe("workspace navigation", () => {
                 ...entries[2],
                 line: 1,
                 column: 7,
-                offset: 6,
+                offset: 19,
+                before: '"b":"',
+                after: '"}',
+                version: "disk-version",
                 ordinal: 1,
                 query: "needle",
                 match: "needle",
@@ -144,10 +147,11 @@ test.describe("workspace navigation", () => {
           return {
             text:
               path === "data.json"
-                ? '{"a":"needle","b":"needle"}'
+                ? w.changed || '{"a":"needle","b":"needle"}'
                 : "# Content",
             name: path.split("/").pop(),
             sessionId: path,
+            version: w.changed ? "new-version" : "disk-version",
             format: { encoding: "UTF-8", bom: false, newline: "\n" },
           };
         },
@@ -189,6 +193,39 @@ test.describe("workspace navigation", () => {
     await expect(page.locator(".cm-content")).toContainText("keep me");
   });
 
+  for (const ambiguous of [false, true]) {
+    test(
+      "changed disk results require unique context: " + ambiguous,
+      async ({ page }) => {
+        await page.evaluate((duplicate) => {
+          const value = '{"new":"needle","x":"needle","b":"needle"}';
+          (window as any).changed = duplicate
+            ? "[" + value + "," + value + "]"
+            : value;
+        }, ambiguous);
+        await page.locator("#workspace-search").click();
+        const input = page.getByRole("combobox", { name: "搜索工作区" });
+        await input.fill("needle");
+        await expect(
+          page.locator("#navigation-results [role=option]"),
+        ).toHaveCount(1);
+        await input.press("Enter");
+        await expect(page.locator("#filename")).toContainText("data.json");
+        if (ambiguous)
+          await expect(page.locator("#toast")).toContainText("无法唯一确认");
+        const info = await page.evaluate(() => {
+          const state = (window as any).__quil.view.state;
+          return [
+            state.selection.main.from,
+            state.selection.main.to,
+            state.doc.toString().lastIndexOf("needle"),
+          ];
+        });
+        if (ambiguous) expect(info[0]).toBe(info[1]);
+        else expect(info.slice(0, 2)).toEqual([info[2], info[2] + 6]);
+      },
+    );
+  }
   test("workspace search rejects stale responses and locates a JSON match after formatting", async ({
     page,
   }) => {
@@ -227,4 +264,40 @@ test.describe("workspace navigation", () => {
     expect(selected.text).toBe("needle");
     expect(selected.from).toBe(selected.source.lastIndexOf("needle"));
   });
+});
+
+test("startup IPC failure preserves recovery until an explicit retry succeeds", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    (window as any).quil = {
+      readRecovery: async () => {
+        if (!sessionStorage.getItem("storageReady"))
+          throw Error("temporary read failure");
+        return {
+          name: "recover.md",
+          text: "protected",
+          dirty: true,
+          sessionId: "restored",
+        };
+      },
+      reset: async () => {
+        sessionStorage.setItem("cleared", "yes");
+        throw Error("unexpected reset");
+      },
+      writeRecovery: async () => true,
+      currentWorkspace: async () => null,
+      onCommand: () => {},
+      setNavigationVisible: async () => {},
+    };
+  });
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "重试恢复" })).toBeVisible();
+  expect(
+    await page.evaluate(() => sessionStorage.getItem("cleared")),
+  ).toBeNull();
+  await page.evaluate(() => sessionStorage.setItem("storageReady", "1"));
+  await page.getByRole("button", { name: "重试恢复" }).click();
+  await expect(page.locator("#filename")).toHaveText("• recover.md");
+  await expect(page.locator(".cm-content")).toContainText("protected");
 });

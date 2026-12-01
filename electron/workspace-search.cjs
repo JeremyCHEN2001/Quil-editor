@@ -1,3 +1,4 @@
+const { createHash } = require("node:crypto");
 const fs = require("node:fs/promises");
 const { Workspace } = require("./workspace.cjs");
 const { decode } = require("./text-file.cjs");
@@ -105,6 +106,7 @@ async function scanWorkspace(workspace, request, signal, limits = {}) {
         result.skipped++;
         continue;
       }
+      let version;
       let offset = 0,
         ordinal = 0,
         line = 0;
@@ -112,7 +114,13 @@ async function scanWorkspace(workspace, request, signal, limits = {}) {
         line++;
         matcher.lastIndex = 0;
         for (const match of lineText.matchAll(matcher)) {
+          version ??= createHash("sha256").update(text).digest("hex");
+          const start = offset + match.index;
+          const end = start + match[0].length;
           result.items.push({
+            version,
+            before: text.slice(Math.max(0, start - 32), start),
+            after: text.slice(end, end + 32),
             ...entry,
             line,
             column: match.index + 1,

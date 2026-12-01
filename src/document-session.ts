@@ -12,6 +12,7 @@ export interface Draft {
   format?: TextFormat;
 }
 export interface OpenedDocument extends Draft {
+  version: string;
   sessionId: string;
   format: TextFormat;
 }

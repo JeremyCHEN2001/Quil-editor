@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("quil", {
     ipcRenderer.invoke("document:save", text, saveAs, name, id, resources),
   exportFile: (content, extension) =>
     ipcRenderer.invoke("document:export", content, extension),
-  onCommand: (callback) =>
-    ipcRenderer.on("command", (_event, command) => callback(command)),
+  onCommand: (callback) => {
+    ipcRenderer.on("command", (_event, command) => callback(command));
+    ipcRenderer.send("app:ready");
+  },
 });

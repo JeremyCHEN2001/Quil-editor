@@ -6,7 +6,9 @@
 
 ## 预览体验通道（未签名）
 
-推送 `v*` 标签触发 `.github/workflows/release.yml`：macOS（arm64/x64 的 DMG+ZIP）、Windows（NSIS）、Linux（AppImage）自动构建并创建 GitHub prerelease，附 [安装指引](INSTALL.md)。该通道产物明确标注「开发预览版、未签名未公证」，仅用于小范围体验，不替代下方正式发布门槛。
+推送 `v0.x.y` 或 `vX.Y.Z-rc.N` 标签触发 `.github/workflows/release.yml`：macOS（arm64/x64 的 DMG+ZIP）、Windows（NSIS）、Linux（AppImage）自动构建并创建 GitHub prerelease，附 [安装指引](INSTALL.md)。该通道产物明确标注「开发预览版、未签名未公证」，仅用于小范围体验，不替代下方正式发布门槛。
+
+从 1.0 起，未签名渠道只接受候选标签。正式版按下节签名、公证和真机验收后发布。
 
 各平台通过测试后直接把安装包上传到 Release 草稿。所有平台上传完成后，工作流校验附件并生成 SHA-256 校验文件。检查成功后可发布草稿。如果打包失败，可在 Actions 的 Release 工作流输入已有标签重新构建，保留原标签指向的源码。
 

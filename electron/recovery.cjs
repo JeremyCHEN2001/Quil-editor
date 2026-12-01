@@ -1,6 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { createHash } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const hash = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 class RecoveryJournal {
@@ -11,6 +11,7 @@ class RecoveryJournal {
   }
   async read() {
     const records = [];
+    const failedSlots = [];
     for (const slot of [0, 1]) {
       try {
         const r = JSON.parse(
@@ -26,11 +27,43 @@ class RecoveryJournal {
           typeof r.payload.name === "string"
         )
           records.push(r);
-      } catch {}
+        else failedSlots.push(slot);
+      } catch (error) {
+        if (error.code !== "ENOENT") failedSlots.push(slot);
+      }
     }
     records.sort((a, b) => b.sequence - a.sequence);
     this.sequence = records[0]?.sequence || 0;
+    this.degraded = failedSlots.length > 0;
+    if (this.degraded && !records.length)
+      throw Error("草稿恢复文件损坏或暂时无法读取");
     return records[0]?.payload || null;
+  }
+  async recover(decide) {
+    for (;;) {
+      let record = null;
+      try {
+        record = await this.read();
+        if (!this.degraded) return record;
+      } catch (error) {
+        if (!this.degraded) throw error;
+      }
+      const backup = this.directory + "-preserved-" + randomUUID();
+      if ((await decide(record, backup)) === "retry") continue;
+      await fs.rename(this.directory, backup);
+      this.sequence = 0;
+      if (record) {
+        try {
+          await this.write(record);
+        } catch (error) {
+          // Leave the preserved directory intact, even when storage is full.
+          throw Error("无法创建新的恢复日志，原日志已保存在 " + backup, {
+            cause: error,
+          });
+        }
+      }
+      return record;
+    }
   }
   write(payload) {
     const operation = this.queue

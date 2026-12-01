@@ -1,10 +1,10 @@
 # Quil
 
-一个本地优先的 Markdown 桌面编辑器。基于仓库里的 PRD v1.1 独立实现，不依赖 Typora 的代码、资源或逆向结果。当前源码版本为 **0.6.0**，面向开发预览，不是 PRD 全量验收通过的正式版。
+一个本地优先的 Markdown 桌面编辑器。基于仓库里的 PRD v1.1 独立实现，不依赖 Typora 的代码、资源或逆向结果。当前源码版本为 **1.0.0-rc.1**，面向开发预览，不是 PRD 全量验收通过的正式版。
 
 ## 下载体验
 
-三平台安装包发布在 [GitHub Releases](https://github.com/JeremyCHEN2001/Quil-editor/releases)（开发预览版，未签名/未公证）。macOS 与 Windows 首次打开会被系统拦截，放行步骤见 [安装指引](docs/INSTALL.md)。推送 `v*` 标签会由 `.github/workflows/release.yml` 自动验证并构建 macOS arm64/x64、Windows、Linux 安装包，再创建预览发布草稿。
+三平台安装包发布在 [GitHub Releases](https://github.com/JeremyCHEN2001/Quil-editor/releases)（开发预览版，未签名/未公证）。macOS 与 Windows 首次打开会被系统拦截，放行步骤见 [安装指引](docs/INSTALL.md)。推送预览标签（如 `v1.0.0-rc.1`）会由 `.github/workflows/release.yml` 自动验证并构建 macOS arm64/x64、Windows、Linux 安装包，再创建预览发布草稿。
 
 ## 运行
 

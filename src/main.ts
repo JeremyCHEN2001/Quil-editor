@@ -1,3 +1,4 @@
+import { locateHit, type SearchAnchor } from "./search-position";
 import { fileKind, prettyJson, jsonError, plainHtml } from "./formats";
 import { html } from "@codemirror/lang-html";
 import { htmlResourceSources } from "./html-preview";
@@ -97,12 +98,9 @@ interface Desktop extends WorkspaceBridge {
   exportFile: (content: string, extension: string) => Promise<boolean>;
   onCommand: (cb: (command: string) => void) => void;
 }
-interface SearchHit extends TreeEntry {
+interface SearchHit extends TreeEntry, SearchAnchor {
   line?: number;
   column?: number;
-  offset?: number;
-  ordinal?: number;
-  match?: string;
   query?: string;
   excerpt?: string;
 }
@@ -122,7 +120,15 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
 configureAssets(window.quil?.readImage);
 const settings = readSettings();
 const draft: Draft | null = window.quil
-  ? ((await window.quil.readRecovery().catch(() => null)) ?? readDraft())
+  ? ((await window.quil.readRecovery().catch((error) => {
+      const panel = document.createElement("p"),
+        retry = document.createElement("button");
+      panel.textContent = "草稿恢复未完成：" + String(error);
+      retry.textContent = "重试恢复";
+      retry.onclick = () => location.reload();
+      $("#app").replaceChildren(panel, retry);
+      throw error;
+    })) ?? readDraft())
   : readDraft();
 let sessionId = draft?.sessionId;
 if (!sessionId && window.quil) sessionId = await window.quil.reset();
@@ -168,6 +174,7 @@ const htmlPreview = createHtmlPreviewPane(
     if (distractionFree && !document.querySelector("dialog[open]"))
       toggleDistractionFree();
   },
+  findInDocument,
 );
 const languageConfig = new Compartment();
 const lineConfig = new Compartment(),
@@ -286,6 +293,13 @@ function createState(text: string, filename = name) {
       readonlyConfig.of([]),
       keymap.of([
         ...historyKeymap,
+        {
+          key: "Mod-f",
+          run: () => {
+            findInDocument();
+            return true;
+          },
+        },
         ...searchKeymap,
 
         ...defaultKeymap,
@@ -1068,33 +1082,25 @@ const cancelWorkspaceScan = () => {
 };
 async function openSearchHit(hit: SearchHit) {
   const opened = await replaceDocument(async () => {
-    await activateDocument(await window.quil!.openWorkspaceFile(hit.path));
+    const doc = await window.quil!.openWorkspaceFile(hit.path);
+    await activateDocument(doc);
     if (hit.query) {
-      const source = view.state.doc.toString();
-      const pattern = new RegExp(
-        hit.query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-        "giu",
+      const range = locateHit(
+        doc.text,
+        view.state.doc.toString(),
+        doc.version,
+        hit,
       );
-      let occurrence = 0,
-        selected: RegExpMatchArray | undefined;
-      for (const match of source.matchAll(pattern)) {
-        if (occurrence++ === hit.ordinal) {
-          selected = match;
-          break;
-        }
+      if (!range) {
+        toast("无法唯一确认原搜索位置，请重新搜索。");
+        return;
       }
-      if (selected) {
-        // JSON may be formatted on open; match the occurrence in the displayed source.
-        const from = selected.index!;
-        if (fileKind(name) === "html") setMode("split");
-        view.dispatch({
-          selection: { anchor: from, head: from + selected[0].length },
-          effects: EditorView.scrollIntoView(from, { y: "center" }),
-        });
-        view.focus();
-        if (from !== hit.offset && fileKind(name) !== "json")
-          toast("文件内容已变化，已按关键词重新定位，请核对结果。");
-      } else toast("文件内容已变化，原搜索结果已不存在。");
+      if (fileKind(name) === "html") setMode("split");
+      view.dispatch({
+        selection: { anchor: range.from, head: range.to },
+        effects: EditorView.scrollIntoView(range.from, { y: "center" }),
+      });
+      view.focus();
     }
   });
   if (opened) await fileTree.select(hit.path);
@@ -1117,13 +1123,11 @@ function quickOpen() {
       }));
       const matches = filterByWords(result.items, query, (entry) => entry.path);
       return {
-        items: matches
-          .slice(0, 100)
-          .map((entry) => ({
-            title: entry.name,
-            detail: entry.path,
-            run: () => openSearchHit(entry),
-          })),
+        items: matches.slice(0, 100).map((entry) => ({
+          title: entry.name,
+          detail: entry.path,
+          run: () => openSearchHit(entry),
+        })),
         status: `${matches.length ? `找到 ${matches.length} 个文件${matches.length > 100 ? "，显示前 100 个，请继续输入以缩小范围" : ""}` : "没有匹配文件"}${workspaceNotice(result)}`,
       };
     },
@@ -1202,11 +1206,7 @@ function commandPalette() {
       {
         title: "查找与替换",
         detail: "Cmd/Ctrl+F · 当前文档",
-        run: () => {
-          if (fileKind(name) === "html" && currentMode() === "focus")
-            setMode("split");
-          openSearchPanel(view);
-        },
+        run: findInDocument,
       },
       ...availableModes().map((mode) => ({
         title: `${{ focus: "专注", split: "分屏", source: "源码" }[mode]}模式`,
@@ -1330,9 +1330,13 @@ $("#empty-new").onclick = newDocument;
 $("#open").onclick = () => void open();
 $("#empty-open").onclick = () => void open();
 $("#save").onclick = () => void save();
-$("#search").onclick = () => {
+function findInDocument() {
+  if (!active || view.composing || document.querySelector("dialog[open]"))
+    return;
+  if (fileKind(name) === "html" && currentMode() === "focus") setMode("split");
   openSearchPanel(view);
-};
+}
+$("#search").onclick = findInDocument;
 function toggleSidebar() {
   settings.sidebar = !settings.sidebar;
   applyLayout();
@@ -1483,6 +1487,9 @@ document.addEventListener("keydown", (event) => {
   } else if (key === "k" && !event.shiftKey) {
     event.preventDefault();
     commandPalette();
+  } else if (key === "f" && !event.shiftKey) {
+    event.preventDefault();
+    findInDocument();
   } else if (key === "f" && event.shiftKey) {
     event.preventDefault();
     searchWorkspace();

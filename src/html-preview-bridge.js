@@ -8,6 +8,18 @@
 
   addEventListener("keydown", (event) => {
     if (
+      event.isTrusted &&
+      !event.isComposing &&
+      !event.defaultPrevented &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "f"
+    ) {
+      event.preventDefault();
+      send("quil-preview-find");
+    }
+    if (
       event.key === "Escape" &&
       !event.isComposing &&
       !event.defaultPrevented

@@ -156,3 +156,32 @@ test("paused HTML preview keeps its scroll position until manually refreshed", a
     page.getByRole("button", { name: "恢复自动刷新" }),
   ).toBeVisible();
 });
+
+test("HTML find reveals source and focuses the search box from toolbar, palette or preview", async ({
+  page,
+}) => {
+  await page
+    .locator("#file-input")
+    .setInputFiles({
+      name: "find.html",
+      mimeType: "text/html",
+      buffer: Buffer.from("<h1>Find this</h1>"),
+    });
+  for (const entry of ["toolbar", "palette", "iframe"]) {
+    await page.getByRole("radio", { name: "专注模式" }).click();
+    if (entry === "toolbar") await page.locator("#search").click();
+    if (entry === "palette") {
+      await page.keyboard.press("ControlOrMeta+k");
+      await page.locator("#navigation-query").fill("查找与替换");
+      await page.locator("#navigation-results [role=option]").click();
+    }
+    if (entry === "iframe") {
+      await page.frameLocator("#preview iframe").getByRole("heading").click();
+      await page.keyboard.press("ControlOrMeta+f");
+    }
+    const field = page.locator(".cm-search input[name=search]");
+    await expect(field).toBeFocused();
+    await expect(page.locator("#editor-pane")).toBeVisible();
+    await field.press("Escape");
+  }
+});

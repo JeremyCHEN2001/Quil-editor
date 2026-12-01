@@ -8,6 +8,7 @@ export function createHtmlPreviewPane(
   readImage: (path: string) => Promise<string | undefined>,
   readStyle: (path: string) => Promise<string | undefined>,
   onEscape: () => void,
+  onFind: () => void,
 ) {
   let revision = 0;
   let rendered: Text | undefined;
@@ -24,6 +25,7 @@ export function createHtmlPreviewPane(
       data?.id !== frameId
     )
       return;
+    if (data.type === "quil-preview-find") onFind();
     if (data.type === "quil-preview-escape") onEscape();
     if (
       data.type === "quil-preview-scroll" &&
