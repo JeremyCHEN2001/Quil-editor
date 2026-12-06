@@ -279,7 +279,7 @@ aside {
   background: #e5ebde;
   color: #4c6542;
   padding: 11px 12px;
-  margin: 14px 0 38px;
+  margin: 14px 0 12px;
   display: flex;
   gap: 10px;
   font-size: 12px;
@@ -831,7 +831,7 @@ footer > div:first-child {
   color: #3e6145;
 }
 #file-tree {
-  margin: -20px 0 28px;
+  margin: 0;
   max-height: 36vh;
   overflow: auto;
 }
@@ -1209,4 +1209,34 @@ footer > .status-details {
   padding: 2px 5px;
   font: inherit;
   white-space: nowrap;
+}
+
+.workspace-actions {
+  margin: 0 0 22px;
+  display: grid;
+  gap: 2px;
+}
+.workspace-hint {
+  margin: 0 10px 22px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #53624d;
+}
+.version.browser-version {
+  display: inline;
+  margin-left: 0;
+  color: #586951;
+}
+@media (max-width: 600px) {
+  .titlebar:has(.browser-version) #filename {
+    position: static;
+    transform: none;
+    min-width: 0;
+    text-overflow: ellipsis;
+    margin: 0 8px;
+  }
+  .titlebar:has(.browser-version) .brand,
+  .titlebar:has(.browser-version) #save {
+    flex-shrink: 0;
+  }
 }

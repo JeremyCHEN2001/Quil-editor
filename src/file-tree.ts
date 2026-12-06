@@ -28,6 +28,7 @@ export function setupFileTree(
   const refresh = document.createElement("button");
   refresh.textContent = "↻";
   refresh.title = "刷新文件树";
+  refresh.setAttribute("aria-label", "刷新文件树");
   refresh.id = "refresh-tree";
   refresh.disabled = true;
   const label = document.createElement("div");

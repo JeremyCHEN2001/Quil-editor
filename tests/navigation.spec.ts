@@ -115,6 +115,14 @@ test.describe("workspace navigation", () => {
         activate: async () => {},
         cancelWorkspaceScan: async () => {},
         confirmReplace: async () => w.choice,
+        chooseWorkspace: async () => ({ name: "Chosen", entries }),
+        save: async (text: string, _as: boolean, name: string) => {
+          w.savedText = text;
+          return {
+            name,
+            format: { encoding: "UTF-8", bom: false, newline: "\n" },
+          };
+        },
         currentWorkspace: async () => ({ name: "Notes", entries }),
         listDirectory: async () => entries,
         scanWorkspace: async ({ kind, query }: any) => {
@@ -160,6 +168,31 @@ test.describe("workspace navigation", () => {
     });
     await page.goto("/");
     await expect(page.locator(".cm-content")).toBeVisible();
+  });
+
+  test("desktop workspace tools, palette and save still use the bridge", async ({
+    page,
+  }) => {
+    const tools = page.getByRole("group", { name: "工作区操作" });
+    await expect(tools.getByRole("button", { name: "快速打开" })).toBeVisible();
+    await expect(
+      tools.getByRole("button", { name: "搜索工作区" }),
+    ).toBeVisible();
+    await tools.getByRole("button", { name: "打开文件夹" }).click();
+    await expect(tools).toContainText("Chosen");
+    await tools.getByRole("button", { name: "刷新文件树" }).click();
+    await page.keyboard.press("ControlOrMeta+k");
+    for (const label of ["快速打开", "搜索工作区", "打开文件夹"]) {
+      await expect(
+        page.getByRole("option", { name: new RegExp("^" + label) }),
+      ).toBeVisible();
+    }
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: /^保存（/ }).click();
+    await expect(page.locator("#toast")).toHaveText("文档已保存");
+    expect(await page.evaluate(() => typeof (window as any).savedText)).toBe(
+      "string",
+    );
   });
 
   test("quick open filters nested paths, navigates via keyboard and protects unsaved content", async ({
