@@ -1,4 +1,5 @@
-import { _electron as electron, expect } from "@playwright/test";
+import { launchDesktop } from "./desktop-launch.mjs";
+import { expect } from "@playwright/test";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -24,20 +25,7 @@ await fs.writeFile(
   original,
   "# Native file\n\nOriginal content.\n\n![local](assets/pixel.png)\n",
 );
-const launchEnv = { ...process.env };
-delete launchEnv.ELECTRON_RUN_AS_NODE;
-const launch = () =>
-  electron.launch({
-    executablePath: process.env.QUIL_EXECUTABLE,
-    args: [
-      ...(process.env.QUIL_EXECUTABLE ? [] : ["."]),
-      `--user-data-dir=${userData}`,
-      ...(process.env.CI && process.platform === "linux"
-        ? ["--no-sandbox"]
-        : []),
-    ],
-    env: launchEnv,
-  });
+const launch = () => launchDesktop(userData);
 let app = await launch();
 try {
   const page = await app.firstWindow();

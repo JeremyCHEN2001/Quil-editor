@@ -106,6 +106,7 @@ async function scanWorkspace(workspace, request, signal, limits = {}) {
         result.skipped++;
         continue;
       }
+      const uniqueness = new Map();
       let version;
       let offset = 0,
         ordinal = 0,
@@ -117,10 +118,18 @@ async function scanWorkspace(workspace, request, signal, limits = {}) {
           version ??= createHash("sha256").update(text).digest("hex");
           const start = offset + match.index;
           const end = start + match[0].length;
+          const before = text.slice(Math.max(0, start - 32), start);
+          const after = text.slice(end, end + 32);
+          const context = before + match[0] + after;
+          if (!uniqueness.has(context)) {
+            const first = text.indexOf(context);
+            uniqueness.set(context, !text.includes(context, first + 1));
+          }
           result.items.push({
             version,
-            before: text.slice(Math.max(0, start - 32), start),
-            after: text.slice(end, end + 32),
+            before,
+            after,
+            uniqueContext: uniqueness.get(context),
             ...entry,
             line,
             column: match.index + 1,

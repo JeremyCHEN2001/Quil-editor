@@ -31,7 +31,7 @@ export function readSettings(): Settings {
           : 0.5,
       ...Object.fromEntries(
         Object.entries(defaults)
-          .filter(([k, v]) => typeof v === "boolean")
+          .filter(([, v]) => typeof v === "boolean")
           .map(([k, v]) => [k, typeof s[k] === "boolean" ? s[k] : v]),
       ),
     } as Settings;

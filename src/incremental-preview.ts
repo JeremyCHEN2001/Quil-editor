@@ -4,7 +4,11 @@ export function patchPreview(root: HTMLElement, html: string) {
   const template = document.createElement("template");
   template.innerHTML = html;
   const existing = new Map<string, Element[]>();
-  for (const node of root.children) {
+  for (
+    let node = root.lastElementChild;
+    node;
+    node = node.previousElementSibling
+  ) {
     const key = fingerprints.get(node) || node.outerHTML;
     const list = existing.get(key) || [];
     list.push(node);
@@ -15,7 +19,7 @@ export function patchPreview(root: HTMLElement, html: string) {
     let node: Node = fresh;
     if (fresh instanceof Element) {
       const key = fresh.outerHTML;
-      node = existing.get(key)?.shift() || fresh;
+      node = existing.get(key)?.pop() || fresh;
       fingerprints.set(node as Element, key);
     }
     if (node === cursor) cursor = cursor.nextSibling;

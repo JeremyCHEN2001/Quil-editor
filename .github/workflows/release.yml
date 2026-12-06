@@ -103,17 +103,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: |
-          [[ "$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')" == true ]]
-          version="${RELEASE_TAG#v}"
-          case "$RUNNER_OS" in
-            macOS) files=("release/Quil-$version-mac-arm64.dmg" "release/Quil-$version-mac-arm64.zip"
-                          "release/Quil-$version-mac-x64.dmg" "release/Quil-$version-mac-x64.zip");;
-            Windows) files=("release/Quil-$version-win-x64.exe");;
-            Linux) files=("release/Quil-$version-linux-x64.AppImage");;
-          esac
-          for file in "${files[@]}"; do test -s "$file"; done
-          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+        run: bash scripts/upload-installers.sh
 
   verify:
     needs: build

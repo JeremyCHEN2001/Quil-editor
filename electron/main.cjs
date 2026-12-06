@@ -117,8 +117,13 @@ async function restoreContext() {
     /* Missing or moved documents can be opened again. */
   }
 }
-ipcMain.handle("recovery:read", async (event) => {
-  verify(event);
+function handle(channel, callback) {
+  ipcMain.handle(channel, (event, ...args) => {
+    verify(event);
+    return callback(...args);
+  });
+}
+handle("recovery:read", async () => {
   const record = await journal.recover(async (fallback, backup) => {
     const { response } = await dialog.showMessageBox(win, {
       type: "warning",
@@ -170,8 +175,7 @@ ipcMain.handle("recovery:read", async (event) => {
   }
   return { ...record, dirty, format, sessionId };
 });
-ipcMain.handle("recovery:write", async (event, record) => {
-  verify(event);
+handle("recovery:write", async (record) => {
   if (resetting || record.sessionId !== sessionId) return false;
   validate(record.text);
   if (typeof record.name !== "string") throw Error("Invalid draft");
@@ -187,14 +191,12 @@ ipcMain.handle("recovery:write", async (event, record) => {
   });
   return true;
 });
-ipcMain.handle("app:close-ready", async (event) => {
-  verify(event);
+handle("app:close-ready", async () => {
   await journal.queue.catch(() => {});
   allowClose = true;
   win.close();
 });
-ipcMain.handle("app:confirm-close", async (event) => {
-  verify(event);
+handle("app:confirm-close", async () => {
   const { response } = await dialog.showMessageBox(win, {
     type: "warning",
     message: "恢复日志无法写入，当前有未保存的修改",
@@ -204,8 +206,7 @@ ipcMain.handle("app:confirm-close", async (event) => {
   });
   return response;
 });
-ipcMain.handle("app:about", async (event) => {
-  verify(event);
+handle("app:about", async () => {
   const build = await fs
     .readFile(path.join(__dirname, "../dist/build-info.json"), "utf8")
     .then(JSON.parse)
@@ -216,8 +217,7 @@ ipcMain.handle("app:about", async (event) => {
     detail: `构建渠道：${build.channel || "开发环境"}\n提交：${build.commit || "未知"}`,
   });
 });
-ipcMain.handle("document:reset", async (event) => {
-  verify(event);
+handle("document:reset", async () => {
   if (nativeSaving) throw Error("正在保存");
   resetting = true;
   try {
@@ -233,8 +233,7 @@ ipcMain.handle("document:reset", async (event) => {
   await persistContext();
   return sessionId;
 });
-ipcMain.handle("document:open", async (event, encoding) => {
-  verify(event);
+handle("document:open", async (encoding) => {
   const { canceled, filePaths } = await dialog.showOpenDialog(win, {
     properties: ["openFile"],
     filters: [
@@ -270,8 +269,7 @@ async function readDocument(file, encoding) {
     version: pendingDocument.baseline,
   };
 }
-ipcMain.handle("document:activate", (event, id) => {
-  verify(event);
+handle("document:activate", (id) => {
   if (nativeSaving || resetting) throw Error("另一个文件操作正在进行");
   if (pendingDocument?.id !== id) throw Error("打开请求已过期");
   ({
@@ -283,8 +281,7 @@ ipcMain.handle("document:activate", (event, id) => {
   } = pendingDocument);
   pendingDocument = null;
 });
-ipcMain.handle("document:confirm-replace", async (event) => {
-  verify(event);
+handle("document:confirm-replace", async () => {
   const { response } = await dialog.showMessageBox(win, {
     type: "warning",
     message: "当前文档有未保存的修改",
@@ -295,8 +292,7 @@ ipcMain.handle("document:confirm-replace", async (event) => {
   });
   return response;
 });
-ipcMain.handle("workspace:choose", async (event) => {
-  verify(event);
+handle("workspace:choose", async () => {
   const result = await dialog.showOpenDialog(win, {
     properties: ["openDirectory"],
   });
@@ -305,18 +301,15 @@ ipcMain.handle("workspace:choose", async (event) => {
   await persistContext();
   return tree;
 });
-ipcMain.handle("workspace:current", async (event) => {
-  verify(event);
+handle("workspace:current", async () => {
   return workspace.root
     ? { name: path.basename(workspace.root), entries: await workspace.list("") }
     : null;
 });
-ipcMain.handle("workspace:list", async (event, relative) => {
-  verify(event);
+handle("workspace:list", async (relative) => {
   return workspace.list(relative);
 });
-ipcMain.handle("workspace:scan", async (event, request) => {
-  verify(event);
+handle("workspace:scan", async (request) => {
   workspaceScan?.abort();
   const controller = new AbortController();
   workspaceScan = controller;
@@ -326,32 +319,26 @@ ipcMain.handle("workspace:scan", async (event, request) => {
     if (workspaceScan === controller) workspaceScan = undefined;
   }
 });
-ipcMain.handle("workspace:cancel-scan", (event) => {
-  verify(event);
+handle("workspace:cancel-scan", () => {
   workspaceScan?.abort();
 });
-ipcMain.handle("workspace:open", async (event, relative) => {
-  verify(event);
+handle("workspace:open", async (relative) => {
   return readDocument(await workspace.document(relative));
 });
-ipcMain.handle("asset:read", async (event, src) => {
-  verify(event);
+handle("asset:read", async (src) => {
   return workspace.image(src, currentPath);
 });
-ipcMain.handle("asset:stylesheet", async (event, src, id) => {
-  verify(event);
+handle("asset:stylesheet", async (src, id) => {
   if (id !== sessionId || !/\.html?$/i.test(currentPath || ""))
     throw Error("无可用的 HTML 文档");
   return workspace.stylesheet(src, currentPath);
 });
-ipcMain.handle("asset:import", async (event, data) => {
-  verify(event);
+handle("asset:import", async (data) => {
   return workspace.importImage(data, currentPath);
 });
 
 const importedBatches = new Map();
-ipcMain.handle("asset:import-batch", async (event, data, id) => {
-  verify(event);
+handle("asset:import-batch", async (data, id) => {
   if (id !== sessionId || nativeSaving || resetting) throw Error("文档已切换");
   if (!Array.isArray(data) || data.length > 20)
     throw Error("每次最多插入 20 张图片");
@@ -375,125 +362,119 @@ ipcMain.handle("asset:import-batch", async (event, data, id) => {
     throw error;
   }
 });
-ipcMain.handle("asset:finish-batch", async (event, token, keep) => {
-  verify(event);
+handle("asset:finish-batch", async (token, keep) => {
   const files = importedBatches.get(token);
   importedBatches.delete(token);
   if (!keep && files) await cleanupFiles(files);
 });
 
-ipcMain.handle(
-  "document:save",
-  async (event, text, saveAs, suggestedName, id, resources) => {
-    verify(event);
-    if (nativeSaving || resetting) throw Error("另一个文件操作正在进行");
-    nativeSaving = true;
-    const created = [];
-    try {
-      if (id !== sessionId) throw Error("文档已切换，请重试保存");
-      validate(text);
-      if (format.encoding === "GB18030" && !saveAs)
-        throw Error("GB18030 文件请用「另存为」保存 UTF-8 副本");
-      let target = currentPath,
-        expectedHash;
-      if (!target || saveAs) {
-        const result = await dialog.showSaveDialog(win, {
-          defaultPath:
-            target ||
-            path.join(
-              workspace.root || "",
-              path.basename(
-                typeof suggestedName === "string" ? suggestedName : "未命名.md",
-              ),
+handle("document:save", async (text, saveAs, suggestedName, id, resources) => {
+  if (nativeSaving || resetting) throw Error("另一个文件操作正在进行");
+  nativeSaving = true;
+  const created = [];
+  try {
+    if (id !== sessionId) throw Error("文档已切换，请重试保存");
+    validate(text);
+    if (format.encoding === "GB18030" && !saveAs)
+      throw Error("GB18030 文件请用「另存为」保存 UTF-8 副本");
+    let target = currentPath,
+      expectedHash;
+    if (!target || saveAs) {
+      const result = await dialog.showSaveDialog(win, {
+        defaultPath:
+          target ||
+          path.join(
+            workspace.root || "",
+            path.basename(
+              typeof suggestedName === "string" ? suggestedName : "未命名.md",
             ),
-          filters: [
-            {
-              name: "文档",
-              extensions: [
-                path
-                  .extname(
-                    typeof suggestedName === "string" ? suggestedName : "a.md",
-                  )
-                  .slice(1) || "md",
-              ],
-            },
-          ],
+          ),
+        filters: [
+          {
+            name: "文档",
+            extensions: [
+              path
+                .extname(
+                  typeof suggestedName === "string" ? suggestedName : "a.md",
+                )
+                .slice(1) || "md",
+            ],
+          },
+        ],
+      });
+      if (result.canceled) return null;
+      target = await fs.realpath(result.filePath).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+        return result.filePath;
+      });
+    }
+    expectedHash = await fileDigest(target);
+    if (target === currentPath && lastSaved !== null) {
+      if (expectedHash !== lastSaved) {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "warning",
+          message:
+            expectedHash !== null
+              ? "文件已被其他程序修改"
+              : "原文件已移动或删除",
+          detail: "是否将当前内容写入原路径？",
+          buttons: ["取消", "写入"],
+          defaultId: 0,
+          cancelId: 0,
         });
-        if (result.canceled) return null;
-        target = await fs.realpath(result.filePath).catch((e) => {
-          if (e.code !== "ENOENT") throw e;
-          return result.filePath;
-        });
+        if (response !== 1) return null;
+      } else if (!saveAs && digest(text) === baseline) {
+        return { name: path.basename(target), format };
       }
-      expectedHash = await fileDigest(target);
-      if (target === currentPath && lastSaved !== null) {
-        if (expectedHash !== lastSaved) {
+    }
+    let nextFormat = format;
+    if (format.encoding === "GB18030") {
+      if (path.resolve(target) === path.resolve(currentPath))
+        throw Error("请选择与原文件不同的路径");
+      nextFormat = { ...format, encoding: "UTF-8", bom: false };
+    }
+    const bytes = encode(text, nextFormat);
+    if (id !== sessionId) throw Error("文档已切换，请重试保存");
+    if (
+      saveAs &&
+      !(await copyRelativeResources(
+        workspace,
+        resources,
+        currentPath,
+        target,
+        created,
+        async (skipped) => {
           const { response } = await dialog.showMessageBox(win, {
             type: "warning",
-            message:
-              expectedHash !== null
-                ? "文件已被其他程序修改"
-                : "原文件已移动或删除",
-            detail: "是否将当前内容写入原路径？",
-            buttons: ["取消", "写入"],
+            message: `有 ${skipped.length} 项资源无法随文档复制`,
+            detail: skipped.slice(0, 5).join("\n"),
+            buttons: ["取消", "继续另存"],
             defaultId: 0,
             cancelId: 0,
           });
-          if (response !== 1) return null;
-        } else if (!saveAs && digest(text) === baseline) {
-          return { name: path.basename(target), format };
-        }
-      }
-      let nextFormat = format;
-      if (format.encoding === "GB18030") {
-        if (path.resolve(target) === path.resolve(currentPath))
-          throw Error("请选择与原文件不同的路径");
-        nextFormat = { ...format, encoding: "UTF-8", bom: false };
-      }
-      const bytes = encode(text, nextFormat);
-      if (id !== sessionId) throw Error("文档已切换，请重试保存");
-      if (
-        saveAs &&
-        !(await copyRelativeResources(
-          workspace,
-          resources,
-          currentPath,
-          target,
-          created,
-          async (skipped) => {
-            const { response } = await dialog.showMessageBox(win, {
-              type: "warning",
-              message: `有 ${skipped.length} 项资源无法随文档复制`,
-              detail: skipped.slice(0, 5).join("\n"),
-              buttons: ["取消", "继续另存"],
-              defaultId: 0,
-              cancelId: 0,
-            });
-            return response === 1;
-          },
-        ))
-      )
-        return null;
-      await atomicWrite(target, bytes, async () => {
-        if ((await fileDigest(target)) !== expectedHash)
-          throw Error("文件在保存期间再次变化，请重试。");
-      });
-      format = { ...nextFormat, mixed: false };
-      currentPath = target;
-      lastSaved = digest(bytes);
-      baseline = digest(text);
-      await persistContext();
-      return { name: path.basename(target), format };
-    } catch (error) {
-      await cleanupFiles(created);
-      throw error;
-    } finally {
-      nativeSaving = false;
-    }
-  },
-);
-ipcMain.handle("document:export", async (event, content, extension) => {
-  verify(event);
+          return response === 1;
+        },
+      ))
+    )
+      return null;
+    await atomicWrite(target, bytes, async () => {
+      if ((await fileDigest(target)) !== expectedHash)
+        throw Error("文件在保存期间再次变化，请重试。");
+    });
+    format = { ...nextFormat, mixed: false };
+    currentPath = target;
+    lastSaved = digest(bytes);
+    baseline = digest(text);
+    await persistContext();
+    return { name: path.basename(target), format };
+  } catch (error) {
+    await cleanupFiles(created);
+    throw error;
+  } finally {
+    nativeSaving = false;
+  }
+});
+handle("document:export", async (content, extension) => {
   validate(content);
   if (!["md", "html"].includes(extension)) throw Error("不支持的格式");
   const result = await dialog.showSaveDialog(win, {
@@ -504,8 +485,7 @@ ipcMain.handle("document:export", async (event, content, extension) => {
   await atomicWrite(result.filePath, content);
   return true;
 });
-ipcMain.handle("view:navigation", (event, visible) => {
-  verify(event);
+handle("view:navigation", (visible) => {
   if (process.platform !== "darwin" && typeof visible === "boolean")
     win.setMenuBarVisibility(visible);
 });

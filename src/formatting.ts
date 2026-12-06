@@ -3,13 +3,7 @@ import { isolateHistory } from "@codemirror/commands";
 import { renderMarkdown } from "./markdown";
 import tutorial from "./tutorial.md?raw";
 export function setupFormatting(view: EditorView, editable: () => boolean) {
-  const heading = document.querySelector<HTMLButtonElement>(
-    '[data-format="heading"]',
-  )!;
-  heading.removeAttribute("data-format");
-  heading.id = "heading-picker";
-  heading.title = "标题与正文";
-  heading.setAttribute("aria-haspopup", "menu");
+  const heading = document.querySelector<HTMLButtonElement>("#heading-picker")!;
   const menu = document.createElement("div");
   menu.className = "format-menu";
   menu.hidden = true;
@@ -227,11 +221,7 @@ export function setupFormatting(view: EditorView, editable: () => boolean) {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") close();
   });
-  const help = document.createElement("button");
-  help.id = "help";
-  help.textContent = "帮助";
-  help.title = "帮助与教学";
-  document.querySelector(".view-tools")!.append(help);
+  const help = document.querySelector<HTMLButtonElement>("#help")!;
   const helpMenu = document.createElement("div");
   helpMenu.className = "help-menu";
   helpMenu.hidden = true;

@@ -4,12 +4,13 @@ export interface TreeEntry {
   path: string;
   directory: boolean;
 }
+interface WorkspaceRoot {
+  name: string;
+  entries: TreeEntry[];
+}
 export interface WorkspaceBridge {
-  currentWorkspace: () => Promise<{
-    name: string;
-    entries: TreeEntry[];
-  } | null>;
-  chooseWorkspace: () => Promise<{ name: string; entries: TreeEntry[] } | null>;
+  currentWorkspace: () => Promise<WorkspaceRoot | null>;
+  chooseWorkspace: () => Promise<WorkspaceRoot | null>;
   listDirectory: (path: string) => Promise<TreeEntry[]>;
   openWorkspaceFile: (path: string) => Promise<OpenedDocument>;
 }
@@ -93,6 +94,14 @@ export function setupFileTree(
       notify(`文件夹读取失败：${e}`);
     }
   };
+  async function showRoot(root: WorkspaceRoot) {
+    loaded = true;
+    expanded.clear();
+    selected = "";
+    label.textContent = root.name;
+    refresh.disabled = false;
+    await draw(tree, root.entries);
+  }
   choose.onclick = async () => {
     if (!bridge) {
       notify("文件夹工作区需在桌面版使用。");
@@ -100,13 +109,7 @@ export function setupFileTree(
     }
     try {
       const result = await bridge.chooseWorkspace();
-      if (!result) return;
-      loaded = true;
-      expanded.clear();
-      selected = "";
-      label.textContent = result.name;
-      refresh.disabled = false;
-      await draw(tree, result.entries);
+      if (result) await showRoot(result);
     } catch (e) {
       notify(String(e));
     }
@@ -114,13 +117,7 @@ export function setupFileTree(
   if (bridge)
     void bridge
       .currentWorkspace()
-      .then(async (result) => {
-        if (!result || loaded) return;
-        loaded = true;
-        label.textContent = result.name;
-        refresh.disabled = false;
-        await draw(tree, result.entries);
-      })
+      .then((result) => (result && !loaded ? showRoot(result) : undefined))
       .catch((e) => notify(`无法恢复工作区：${e}`));
   refresh.onclick = () => void reload();
   window.addEventListener("focus", () => void reload());

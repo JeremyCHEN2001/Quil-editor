@@ -10,17 +10,45 @@ export function interpolate(
   to: "line" | "y",
 ) {
   if (!points.length) return 0;
-  if (value <= points[0][from]) return points[0][to];
-  for (let i = 1; i < points.length; i++) {
-    if (value <= points[i][from]) {
-      const a = points[i - 1],
-        b = points[i],
-        fraction = (value - a[from]) / Math.max(0.00001, b[from] - a[from]);
-      return a[to] + fraction * (b[to] - a[to]);
+  let low = 0,
+    high = points.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (points[mid][from] < value) low = mid + 1;
+    else high = mid;
+  }
+  if (low === 0) return points[0][to];
+  if (low === points.length) return points[low - 1][to];
+  const a = points[low - 1],
+    b = points[low];
+  const fraction = (value - a[from]) / (b[from] - a[from]);
+  return a[to] + fraction * (b[to] - a[to]);
+}
+
+export function scrollAnchors(
+  byLine: Map<number, number>,
+  lines: number,
+  endY: number,
+) {
+  const points: Point[] = [];
+  let lastY = 0;
+  for (const [line, y] of [...byLine].sort(([a], [b]) => a - b)) {
+    if (
+      Number.isInteger(line) &&
+      line >= 1 &&
+      line <= lines &&
+      y >= lastY &&
+      y <= endY
+    ) {
+      points.push({ line, y });
+      lastY = y;
     }
   }
-  return points.at(-1)![to];
+  if (points[0]?.line !== 1) points.unshift({ line: 1, y: 0 });
+  points.push({ line: lines + 1, y: endY });
+  return points;
 }
+
 function span(view: EditorView, block: { from: number; to: number }) {
   const start = view.state.doc.lineAt(block.from).number;
   const end = view.state.doc.lineAt(block.to);
@@ -64,17 +92,15 @@ export function setupScrollSync(
       const y = el.getBoundingClientRect().top - root.top + preview.scrollTop;
       if (!byLine.has(line)) byLine.set(line, y);
     }
-    points = [...byLine]
-      .map(([line, y]) => ({ line, y }))
-      .sort((a, b) => a.line - b.line)
-      .filter((p, i, all) => !i || p.y >= all[i - 1].y);
-    if (!points.length || points[0].line > 1) points.unshift({ line: 1, y: 0 });
-    points.push({
-      line: view.state.doc.lines + 1,
-      y:
+    points = scrollAnchors(
+      byLine,
+      view.state.doc.lines,
+      Math.max(
+        0,
         preview.scrollHeight -
-        parseFloat(getComputedStyle(preview).paddingBottom),
-    });
+          parseFloat(getComputedStyle(preview).paddingBottom),
+      ),
+    );
   }
   const sourceLine = () => sourcePosition(view);
   const sourceY = (line: number) => sourceTop(view, line);

@@ -131,6 +131,7 @@ test.describe("workspace navigation", () => {
                 before: '"b":"',
                 after: '"}',
                 version: "disk-version",
+                uniqueContext: true,
                 ordinal: 1,
                 query: "needle",
                 match: "needle",
@@ -300,4 +301,22 @@ test("startup IPC failure preserves recovery until an explicit retry succeeds", 
   await page.getByRole("button", { name: "重试恢复" }).click();
   await expect(page.locator("#filename")).toHaveText("• recover.md");
   await expect(page.locator(".cm-content")).toContainText("protected");
+});
+
+test("clicking an existing heading during the debounce follows the edited document", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as any).__quil);
+  const result = await page.evaluate(() => {
+    const q = (window as any).__quil;
+    q.locationReloadDocument("# First\n\n## Target\n\nEnd", "outline.md");
+    const old = [
+      ...document.querySelectorAll<HTMLButtonElement>("#outline button"),
+    ].find((b) => b.textContent === "Target")!;
+    q.view.dispatch({ changes: { from: 0, insert: "Preamble\n\n" } });
+    old.click();
+    return q.view.state.doc.lineAt(q.view.state.selection.main.head).text;
+  });
+  expect(result).toBe("## Target");
 });

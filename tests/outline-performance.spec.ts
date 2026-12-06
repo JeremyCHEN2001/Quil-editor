@@ -57,3 +57,41 @@ test("1200-heading navigation measures input to frame and delayed outline work",
   console.log("OUTLINE_PERF", JSON.stringify(metrics));
   expect(metrics.headings).toBeGreaterThan(1100);
 });
+
+test("scroll anchor lookup benchmark with a fixed document and query trace", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const { interpolate } = await import("/src/scroll-sync.ts");
+    const samples = [];
+    for (const count of [1200, 20000]) {
+      const anchors = Array.from({ length: count }, (_, i) => ({
+        line: i + 1,
+        y: i * 19 + (i % 3),
+      }));
+      const times = [];
+      let checksum = 0;
+      for (let repeat = 0; repeat < 6; repeat++) {
+        const start = performance.now();
+        checksum = 0;
+        for (let i = 0; i < 4000; i++) {
+          const q = ((i * 7919) % count) + 1.25;
+          checksum +=
+            interpolate(anchors, q, "line", "y") +
+            interpolate(anchors, q * 19, "y", "line");
+        }
+        if (repeat > 0) times.push(performance.now() - start);
+      }
+      samples.push({
+        count,
+        medianMs: times.sort((a, b) => a - b)[2],
+        checksum,
+      });
+    }
+    return samples;
+  });
+  console.log("SCROLL_LOOKUP", JSON.stringify(result));
+  expect(result[0].checksum).toBeCloseTo(48103764.48529312, 4);
+  expect(result[1].checksum).toBeCloseTo(799671778.0330808, 4);
+});

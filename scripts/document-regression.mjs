@@ -1,4 +1,6 @@
-import { _electron as electron, expect } from "@playwright/test";
+import fc from "fast-check";
+import { launchDesktop } from "./desktop-launch.mjs";
+import { expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -6,20 +8,7 @@ import path from "node:path";
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "quil-document-test-"));
 const profile = path.join(root, "profile");
-const env = { ...process.env };
-delete env.ELECTRON_RUN_AS_NODE;
-const launch = () =>
-  electron.launch({
-    executablePath: process.env.QUIL_EXECUTABLE,
-    args: [
-      ...(process.env.QUIL_EXECUTABLE ? [] : ["."]),
-      `--user-data-dir=${profile}`,
-      ...(process.env.CI && process.platform === "linux"
-        ? ["--no-sandbox"]
-        : []),
-    ],
-    env,
-  });
+const launch = () => launchDesktop(profile);
 const original = path.join(root, "source.txt");
 const legacy = path.join(root, "legacy.txt");
 const utf16 = path.join(root, "utf16.txt");
@@ -123,41 +112,63 @@ try {
   }, pixel);
   await expect(page.locator(".cm-content")).toContainText("![three.png]");
   assert.equal((await fs.readdir(path.join(root, "assets"))).length, 3);
-  for (const scenario of ["created", "modified", "deleted"]) {
-    const folder = path.join(root, "conflict-" + scenario);
-    await fs.mkdir(folder);
-    const target = path.join(folder, "saved.md");
-    if (scenario !== "created") await fs.writeFile(target, "before");
-    await app.evaluate(({ dialog }, file) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: file });
-      dialog.showMessageBox = () =>
-        new Promise((resolve) => {
-          globalThis.resumeQuilSave = () => {
-            delete globalThis.resumeQuilSave;
-            resolve({ response: 1 });
-          };
+  await fc.assert(
+    fc.asyncProperty(
+      fc.constantFrom("created", "modified", "deleted"),
+      fc.string({ maxLength: 80 }),
+      async (scenario, contents) => {
+        const folder = await fs.mkdtemp(
+          path.join(root, "conflict-" + scenario),
+        );
+        const target = path.join(folder, "saved.md");
+        if (scenario !== "created") await fs.writeFile(target, "before");
+        await app.evaluate(({ dialog }, file) => {
+          dialog.showSaveDialog = async () => ({
+            canceled: false,
+            filePath: file,
+          });
+          dialog.showMessageBox = () =>
+            new Promise((resolve) => {
+              globalThis.resumeQuilSave = () => {
+                delete globalThis.resumeQuilSave;
+                resolve({ response: 1 });
+              };
+            });
+        }, target);
+        await page.evaluate(() => {
+          document.querySelector("#toast").textContent = "";
         });
-    }, target);
-    await page.evaluate(() => {
-      document.querySelector("#toast").textContent = "";
-    });
-    await page.keyboard.press("ControlOrMeta+Shift+s");
-    await expect
-      .poll(() => app.evaluate(() => !!globalThis.resumeQuilSave))
-      .toBe(true);
-    if (scenario === "deleted") await fs.unlink(target);
-    else await fs.writeFile(target, "external");
-    await app.evaluate(() => globalThis.resumeQuilSave());
-    await expect(page.locator("#toast")).toContainText("保存期间再次变化");
-    if (scenario === "deleted")
-      await assert.rejects(fs.stat(target), { code: "ENOENT" });
-    else assert.equal(await fs.readFile(target, "utf8"), "external");
-    await assert.rejects(fs.stat(path.join(folder, "pixel.png")), {
-      code: "ENOENT",
-    });
-    assert.deepEqual(await fs.readdir(path.join(folder, "assets")), []);
-    await expect(filename()).toContainText("notes.md");
-  }
+        await page.keyboard.press("ControlOrMeta+Shift+s");
+        await expect
+          .poll(() => app.evaluate(() => !!globalThis.resumeQuilSave))
+          .toBe(true);
+        if (scenario === "deleted") await fs.unlink(target);
+        else await fs.writeFile(target, "external:" + contents);
+        await app.evaluate(() => globalThis.resumeQuilSave());
+        await expect(page.locator("#toast")).toContainText("保存期间再次变化");
+        if (scenario === "deleted")
+          await assert.rejects(fs.stat(target), { code: "ENOENT" });
+        else
+          assert.equal(
+            await fs.readFile(target, "utf8"),
+            "external:" + contents,
+          );
+        await assert.rejects(fs.stat(path.join(folder, "pixel.png")), {
+          code: "ENOENT",
+        });
+        assert.deepEqual(await fs.readdir(path.join(folder, "assets")), []);
+        await expect(filename()).toContainText("notes.md");
+      },
+    ),
+    {
+      numRuns: 4,
+      examples: [
+        ["created", ""],
+        ["modified", "中文"],
+        ["deleted", ""],
+      ],
+    },
+  );
   await choose(1);
   await app.evaluate(({ dialog }, selection) => {
     dialog.showSaveDialog = async () => ({

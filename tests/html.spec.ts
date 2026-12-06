@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -130,43 +131,53 @@ test("a new HTML file uses the split layout without changing the Markdown view p
 test("paused HTML preview keeps its scroll position until manually refreshed", async ({
   page,
 }) => {
-  const source = '<h1>Before</h1><p style="height:1600px">Long page</p>';
-  await page.locator("#file-input").setInputFiles({
-    name: "long.html",
-    mimeType: "text/html",
-    buffer: Buffer.from(source),
-  });
-  const preview = page.frameLocator("#preview iframe");
-  await expect(preview.getByRole("heading")).toHaveText("Before");
-  await preview.locator("body").evaluate(() => window.scrollTo(0, 500));
-  await page.getByRole("button", { name: "暂停自动刷新" }).click();
-  await page.locator(".cm-content").press("ControlOrMeta+a");
-  await page.keyboard.insertText(source.replace("Before", "After"));
-  await expect(page.locator("#preview-label")).toContainText("有未预览修改");
-  await expect(preview.getByRole("heading")).toHaveText("Before");
-  expect(await preview.locator("body").evaluate(() => window.scrollY)).toBe(
-    500,
+  page.on("dialog", (dialog) => dialog.accept());
+  await fc.assert(
+    fc.asyncProperty(fc.integer({ min: 1, max: 730 }), async (offset) => {
+      const source = '<h1>Before</h1><p style="height:1600px">Long page</p>';
+      await page.locator("#file-input").setInputFiles({
+        name: "long.html",
+        mimeType: "text/html",
+        buffer: Buffer.from(source),
+      });
+      await page.getByRole("radio", { name: "分屏模式" }).click();
+      const preview = page.frameLocator("#preview iframe");
+      await expect(preview.getByRole("heading")).toHaveText("Before");
+      await preview
+        .locator("body")
+        .evaluate((_body, y) => window.scrollTo(0, y), offset);
+      await page.getByRole("button", { name: "暂停自动刷新" }).click();
+      await page.locator(".cm-content").press("ControlOrMeta+a");
+      await page.keyboard.insertText(source.replace("Before", "After"));
+      await expect(page.locator("#preview-label")).toContainText(
+        "有未预览修改",
+      );
+      await expect(preview.getByRole("heading")).toHaveText("Before");
+      expect(await preview.locator("body").evaluate(() => window.scrollY)).toBe(
+        offset,
+      );
+      await page.getByRole("button", { name: "刷新预览" }).click();
+      await expect(preview.getByRole("heading")).toHaveText("After");
+      await expect
+        .poll(() => preview.locator("body").evaluate(() => window.scrollY))
+        .toBe(offset);
+      await expect(
+        page.getByRole("button", { name: "恢复自动刷新" }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "恢复自动刷新" }).click();
+    }),
+    { numRuns: 5, examples: [[500]] },
   );
-  await page.getByRole("button", { name: "刷新预览" }).click();
-  await expect(preview.getByRole("heading")).toHaveText("After");
-  await expect
-    .poll(() => preview.locator("body").evaluate(() => window.scrollY))
-    .toBe(500);
-  await expect(
-    page.getByRole("button", { name: "恢复自动刷新" }),
-  ).toBeVisible();
 });
 
 test("HTML find reveals source and focuses the search box from toolbar, palette or preview", async ({
   page,
 }) => {
-  await page
-    .locator("#file-input")
-    .setInputFiles({
-      name: "find.html",
-      mimeType: "text/html",
-      buffer: Buffer.from("<h1>Find this</h1>"),
-    });
+  await page.locator("#file-input").setInputFiles({
+    name: "find.html",
+    mimeType: "text/html",
+    buffer: Buffer.from("<h1>Find this</h1>"),
+  });
   for (const entry of ["toolbar", "palette", "iframe"]) {
     await page.getByRole("radio", { name: "专注模式" }).click();
     if (entry === "toolbar") await page.locator("#search").click();

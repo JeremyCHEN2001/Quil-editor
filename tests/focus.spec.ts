@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { expect, test, type Locator } from "@playwright/test";
 
 async function textPoint(locator: Locator, offset: number) {
@@ -100,5 +101,66 @@ test("reference links resolve consistently and update when the definition change
   await expect(page.locator("#preview a")).toHaveAttribute(
     "href",
     "https://example.org",
+  );
+});
+
+test("rendered emphasis, reference targets and drag offsets agree with generated Markdown", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.waitForFunction(() => !!(window as any).__quil);
+  const words = fc
+    .array(fc.constantFrom("中", "文", "a", "X", "界"), {
+      minLength: 3,
+      maxLength: 10,
+    })
+    .map((chars) => chars.join(""));
+  await fc.assert(
+    fc.asyncProperty(
+      words,
+      fc.nat(),
+      fc.nat(),
+      fc.boolean(),
+      async (word, a, b, backward) => {
+        const start = a % (word.length - 2),
+          end = start + 1 + (b % (word.length - start - 1));
+        const source =
+          "开头 **" +
+          word +
+          "** [引用][ref]。\n\n[ref]: https://example.com/" +
+          word.length +
+          "\n\n末尾";
+        await page.evaluate((text) => {
+          const q = (window as any).__quil;
+          q.locationReloadDocument(text, "property.md");
+          q.setMode("focus");
+          q.view.dispatch({ selection: { anchor: q.view.state.doc.length } });
+        }, source);
+        const link = page.locator(".live-block a");
+        await expect(link).toHaveAttribute(
+          "href",
+          "https://example.com/" + word.length,
+        );
+        const bold = page.locator(".live-block strong");
+        await expect(bold).toHaveText(word);
+        const left = await textPoint(bold, start),
+          right = await textPoint(bold, end);
+        const [first, last] = backward ? [right, left] : [left, right];
+        await page.mouse.move(first.x, first.y);
+        await page.mouse.down();
+        await page.mouse.move(last.x, last.y, { steps: 5 });
+        await page.mouse.up();
+        const selection = await page.evaluate(() => {
+          const state = (window as any).__quil.view.state,
+            { anchor, head, from, to } = state.selection.main;
+          return {
+            text: state.doc.sliceString(from, to),
+            backward: anchor > head,
+          };
+        });
+        expect(selection).toEqual({ text: word.slice(start, end), backward });
+      },
+    ),
+    { numRuns: 18 },
   );
 });

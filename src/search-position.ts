@@ -1,6 +1,7 @@
 // A hit carries the normalized disk version and a short, exact text anchor.
 export interface SearchAnchor {
   version?: string;
+  uniqueContext?: boolean;
   offset?: number;
   match?: string;
   before?: string;
@@ -15,7 +16,12 @@ export function locateHit(
   if (!hit.match || hit.offset === undefined) return null;
   let from = hit.offset;
   if (version !== hit.version) {
-    if (hit.before === undefined || hit.after === undefined) return null;
+    if (
+      !hit.uniqueContext ||
+      hit.before === undefined ||
+      hit.after === undefined
+    )
+      return null;
     const anchor = hit.before + hit.match + hit.after;
     const first = raw.indexOf(anchor);
     if (first < 0 || raw.indexOf(anchor, first + 1) !== -1) return null;

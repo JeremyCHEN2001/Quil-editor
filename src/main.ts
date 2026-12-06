@@ -6,7 +6,7 @@ import { createHtmlPreviewPane } from "./html-preview-pane";
 import { json } from "@codemirror/lang-json";
 import { foldGutter, bracketMatching, syntaxTree } from "@codemirror/language";
 import { patchPreview } from "./incremental-preview";
-import { EditorState, Compartment } from "@codemirror/state";
+import { EditorState, Compartment, type ChangeDesc } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -160,10 +160,20 @@ let active = true,
 const icons = { sidebar: "▤", focus: "▱", split: "◫", source: "‹›" };
 $("#app").innerHTML =
   `<header id="titlebar" class="titlebar"><div class="brand"><img class="brand-mark brand-icon" src="./favicon.svg" alt="Quil"> Quil <span class="version">一个安静的写作空间</span></div><div id="filename"></div><button id="save" class="quiet">保存 <kbd>⌘ S</kbd></button></header>
-<div id="toolbar" class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏" aria-controls="sidebar">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON / HTML 文件">打开</button><span class="tool-separator"></span><button data-format="heading" title="标题">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button></div></div>
-<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT、JSON 或 HTML，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span class="preview-actions"><span id="preview-label" aria-live="polite">实时预览 · 只读</span><span id="html-preview-controls" hidden><button type="button" id="preview-pause" aria-pressed="false">暂停自动刷新</button><button type="button" id="preview-refresh">刷新预览</button></span></span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
+<div id="toolbar" class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏" aria-controls="sidebar">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON / HTML 文件">打开</button><span class="tool-separator"></span><button id="heading-picker" title="标题与正文" aria-haspopup="menu">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button><button id="search" title="查找替换（⌘/Ctrl F）">⌕</button>
+<select id="file-kind" aria-label="文档格式">
+  <option value="markdown">Markdown</option><option value="text">TXT</option>
+  <option value="json">JSON</option><option value="html">HTML</option>
+</select>
+<button id="format-json">格式化 JSON</button></div><div class="view-tools"><label id="sync-label"><input id="sync" type="checkbox">同步滚动</label><div class="mode-group" role="radiogroup" aria-label="编辑模式">${(["focus", "split", "source"] as Mode[]).map((mode, i) => `<button role="radio" data-mode="${mode}" aria-label="${["专注模式", "分屏模式", "仅源码模式"][i]}" title="${["专注模式", "分屏模式", "仅源码模式"][i]}"><span>${icons[mode]}</span><span class="mode-label">${["专注", "分屏", "源码"][i]}</span></button>`).join("")}</div><button id="more" title="更多设置" aria-label="更多设置">•••</button>
+<button id="help" title="帮助与教学">帮助</button></div></div>
+<div class="workspace"><aside id="sidebar"><div class="sidebar-heading">工作空间 <span>LOCAL</span></div><button id="document" class="document-item"><span>▧</span><span id="document-name"></span></button><button id="quick-open">快速打开</button>
+<button id="workspace-search">搜索工作区</button>
+<div id="file-tree"></div><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav><div class="sidebar-bottom"><span class="local-dot"></span> 灵感在这里，安心落笔。</div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT、JSON 或 HTML，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span class="preview-actions"><span id="preview-label" aria-live="polite">实时预览 · 只读</span><span id="html-preview-controls" hidden><button type="button" id="preview-pause" aria-pressed="false">暂停自动刷新</button><button type="button" id="preview-refresh">刷新预览</button></span></span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
 <footer><div class="save-info"><span class="local-dot"></span><span id="save-status">已在本地恢复</span></div><div class="status-details"><span id="position"></span><span id="word-count"></span><button type="button" id="format-status" disabled>Markdown</button><span id="encoding-status">UTF-8</span></div><div class="layout-controls"><button type="button" id="navigation-restore" aria-controls="titlebar toolbar" hidden>展开顶部导航</button><button type="button" id="sidebar-compact-toggle" aria-controls="sidebar" hidden>收起侧边栏</button><button type="button" id="distraction-free" aria-pressed="false" title="纯享模式（Cmd/Ctrl+Shift+Enter）">纯享模式</button></div></footer>
-<div id="menu" hidden><div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="navigation-collapse" aria-controls="titlebar toolbar">收起顶部导航</button><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><label><input type="checkbox" id="remote-images">加载当前文档的 HTTPS 图片</label><button id="save-as">另存为…</button><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json,.html,.htm" hidden>`;
+<div id="menu" hidden>
+<button id="command-palette" title="命令面板（Cmd/Ctrl+K）">命令面板</button>
+<div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="navigation-collapse" aria-controls="titlebar toolbar">收起顶部导航</button><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><small>专注 → 分屏 → 源码 → 专注</small><hr><label><input type="checkbox" id="remote-images">加载当前文档的 HTTPS 图片</label><button id="save-as">另存为…</button><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json,.html,.htm" hidden>`;
 const htmlPreview = createHtmlPreviewPane(
   $("#preview"),
   $<HTMLButtonElement>("#preview-pause"),
@@ -307,14 +317,14 @@ function createState(text: string, filename = name) {
         {
           key: "Mod-b",
           run: () => {
-            format("bold");
+            formatting.inline("bold");
             return true;
           },
         },
         {
           key: "Mod-i",
           run: () => {
-            format("italic");
+            formatting.inline("italic");
             return true;
           },
         },
@@ -331,6 +341,11 @@ function createState(text: string, filename = name) {
           clearTimeout(draftTimer);
           draftTimer = window.setTimeout(saveDraft, 350);
           schedulePreview();
+          if (outlineEntries.length) {
+            pendingOutlineChanges =
+              pendingOutlineChanges?.composeDesc(update.changes) ??
+              update.changes.desc;
+          }
           clearTimeout(outlineTimer);
           outlineTimer = window.setTimeout(updateOutline, 150);
         }
@@ -488,49 +503,62 @@ function updateStatus() {
   $("#word-count").textContent =
     `${view.state.doc.length.toLocaleString()} 字符`;
 }
+let outlineEntries: { from: number; button: HTMLButtonElement }[] = [];
+let selectedHeading: HTMLButtonElement | undefined;
+let pendingOutlineChanges: ChangeDesc | undefined;
 function updateOutline() {
-  if (fileKind(name) !== "markdown") {
-    $("#outline").replaceChildren();
-    $("#heading-count").textContent = "";
-    return;
-  }
-  const outline = $("#outline");
-  outline.replaceChildren();
-  const headings = parsedMarkdown(view.state.doc).headings;
-  for (const heading of headings) {
-    const line = view.state.doc.line(heading.line);
+  pendingOutlineChanges = undefined;
+  const doc = view.state.doc;
+  const enabled = active && fileKind(name) === "markdown";
+  const headings = enabled ? parsedMarkdown(doc).headings : [];
+  const fragment = document.createDocumentFragment();
+  outlineEntries = headings.map((heading) => {
+    const from = doc.line(heading.line).from;
     const button = document.createElement("button");
     button.textContent = heading.text;
     button.title = `第 ${heading.line} 行 · ${heading.text}`;
     button.dataset.line = String(heading.line);
     button.style.paddingLeft = `${18 + (heading.level - 1) * 13}px`;
     button.onclick = () => {
+      if (view.state.doc !== doc) {
+        const mapped = pendingOutlineChanges?.mapPos(from, 1);
+        updateOutline();
+        if (mapped !== undefined) {
+          const lineStart = view.state.doc.lineAt(mapped).from;
+          outlineEntries
+            .find((entry) => entry.from === lineStart)
+            ?.button.click();
+        }
+        return;
+      }
       view.dispatch({
-        selection: { anchor: line.from },
-        effects: EditorView.scrollIntoView(line.from, { y: "start" }),
+        selection: { anchor: from },
+        effects: EditorView.scrollIntoView(from, { y: "start" }),
       });
       view.focus();
     };
-    outline.append(button);
-  }
-  $("#heading-count").textContent = String(headings.length);
+    fragment.append(button);
+    return { from, button };
+  });
+  $("#outline").replaceChildren(fragment);
+  $("#heading-count").textContent = enabled ? String(headings.length) : "";
   updateOutlineSelection();
   if (currentMode() === "source") releaseParsedMarkdown();
 }
 function updateOutlineSelection() {
-  const line = view.state.doc.lineAt(view.state.selection.main.head).number;
-  const buttons = [
-    ...document.querySelectorAll<HTMLButtonElement>(
-      "#outline button[data-line]",
-    ),
-  ];
-  const current = [...buttons]
-    .reverse()
-    .find((button) => Number(button.dataset.line) <= line);
-  for (const button of buttons) {
-    if (button === current) button.setAttribute("aria-current", "location");
-    else button.removeAttribute("aria-current");
+  const head = view.state.selection.main.head;
+  let low = 0,
+    high = outlineEntries.length;
+  while (low < high) {
+    const mid = low + Math.floor((high - low) / 2);
+    if (outlineEntries[mid].from <= head) low = mid + 1;
+    else high = mid;
   }
+  const current = outlineEntries[low - 1]?.button;
+  if (current === selectedHeading) return;
+  selectedHeading?.removeAttribute("aria-current");
+  current?.setAttribute("aria-current", "location");
+  selectedHeading = current;
 }
 function showsPreview(mode = currentMode()) {
   return mode === "split" || (mode === "focus" && fileKind(name) === "html");
@@ -689,36 +717,6 @@ function applyLayout() {
   );
   $("#divider").setAttribute("aria-valuemin", "20");
   $("#divider").setAttribute("aria-valuemax", "80");
-}
-function format(kind: string) {
-  if (["bold", "italic", "link", "code"].includes(kind)) {
-    formatting.inline(kind);
-    return;
-  }
-  if (locked || !active) return;
-  const selection = view.state.selection.main,
-    selected = view.state.sliceDoc(selection.from, selection.to);
-  const pair: Record<string, [string, string]> = {
-    bold: ["**", "**"],
-    italic: ["*", "*"],
-    link: ["[", "](https://)"],
-    code: ["`", "`"],
-    heading: ["# ", ""],
-  };
-  const [before, after] = pair[kind];
-  view.dispatch({
-    changes: {
-      from: selection.from,
-      to: selection.to,
-      insert: before + selected + after,
-    },
-    selection: {
-      anchor: selection.from + before.length,
-      head: selection.to + before.length,
-    },
-    userEvent: "input",
-  });
-  view.focus();
 }
 let saving = false;
 async function save(saveAs = false, fromReplacement = false) {
@@ -1013,12 +1011,7 @@ const scrollSync = setupScrollSync(
     currentMode() === "split" &&
     settings.syncScroll,
 );
-const kinds = document.createElement("select");
-kinds.id = "file-kind";
-kinds.setAttribute("aria-label", "文档格式");
-kinds.innerHTML =
-  '<option value="markdown">Markdown</option><option value="text">TXT</option><option value="json">JSON</option><option value="html">HTML</option>';
-document.querySelector(".tools")!.append(kinds);
+const kinds = $<HTMLSelectElement>("#file-kind");
 kinds.onchange = async () => {
   const kind = kinds.value;
   kinds.value = fileKind(name);
@@ -1051,11 +1044,7 @@ kinds.onchange = async () => {
     replacing = false;
   }
 };
-const jsonButton = document.createElement("button");
-jsonButton.id = "format-json";
-jsonButton.textContent = "格式化 JSON";
-jsonButton.onclick = () => formatJsonDocument();
-document.querySelector(".tools")!.append(jsonButton);
+$("#format-json").onclick = () => formatJsonDocument();
 const formatting = setupFormatting(
   view,
   () => active && !locked && fileKind(name) === "markdown",
@@ -1228,22 +1217,9 @@ function commandPalette() {
     };
   });
 }
-for (const [id, title, run] of [
-  ["quick-open", "快速打开", quickOpen],
-  ["workspace-search", "搜索工作区", searchWorkspace],
-] as const) {
-  const button = document.createElement("button");
-  button.id = id;
-  button.textContent = title;
-  button.onclick = run;
-  $("#file-tree").before(button);
-}
-const commandButton = document.createElement("button");
-commandButton.id = "command-palette";
-commandButton.textContent = "命令面板";
-commandButton.title = "命令面板（Cmd/Ctrl+K）";
-commandButton.onclick = commandPalette;
-$("#menu").prepend(commandButton);
+$("#quick-open").onclick = quickOpen;
+$("#workspace-search").onclick = searchWorkspace;
+$("#command-palette").onclick = commandPalette;
 $("#preview").addEventListener("drop", (event) =>
   acceptImages(event.dataTransfer?.files, event),
 );
@@ -1323,7 +1299,7 @@ for (const button of document.querySelectorAll<HTMLButtonElement>(
   "button[data-format]",
 )) {
   button.onmousedown = (e) => e.preventDefault();
-  button.onclick = () => format(button.dataset.format!);
+  button.onclick = () => formatting.inline(button.dataset.format!);
 }
 $("#new").onclick = newDocument;
 $("#empty-new").onclick = newDocument;
@@ -1411,7 +1387,8 @@ $("#close").onclick = async () => {
         "button[data-mode],button[data-format],#save,#search,#export-md,#export-html,#print,#cycle",
       )
       .forEach((b) => (b.disabled = true));
-    $("#outline").replaceChildren();
+    clearTimeout(outlineTimer);
+    updateOutline();
     updateTitle();
     try {
       localStorage.removeItem("quil.draft");
@@ -1522,19 +1499,20 @@ async function closeWindow() {
   replacing = true;
   clearTimeout(draftTimer);
   try {
-    const recovered = await saveDraft();
-    if (recovered || !dirty) {
-      await desktop.closeReady();
-      return;
+    if (!(await saveDraft()) && dirty) {
+      const choice = await desktop.confirmClose();
+      if (
+        choice !== 2 &&
+        !((choice === 0 || choice === 1) && (await save(choice === 1, true)))
+      ) {
+        replacing = closing = false;
+        return;
+      }
     }
-    const choice = await desktop.confirmClose();
-    if (
-      choice === 2 ||
-      ((choice === 0 || choice === 1) && (await save(choice === 1, true)))
-    )
-      await desktop.closeReady();
-  } finally {
+    await desktop.closeReady();
+  } catch (error) {
     replacing = closing = false;
+    toast(`关闭失败：${String(error)}`);
   }
 }
 window.quil?.onCommand(async (command) => {
