@@ -52,6 +52,39 @@ try {
       dialog.showMessageBox = async () => ({ response: answer });
     }, response);
 
+  const watched = path.join(root, "watched.txt"),
+    rescued = path.join(root, "rescued.txt");
+  await fs.writeFile(watched, "alpha\nbeta");
+  await open(watched);
+  await expect(filename()).toHaveText("watched.txt");
+  const refocus = () =>
+    page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await fs.writeFile(watched, "changed\nbeta");
+  await refocus();
+  await expect(page.locator(".cm-content")).toContainText("changed");
+  await expect(filename()).toHaveAttribute("data-dirty", "false");
+  await page.locator(".cm-content").press("End");
+  await page.keyboard.type(" local");
+  await fs.writeFile(watched, "remote");
+  await refocus();
+  await page.getByRole("button", { name: "查看差异" }).click();
+  await expect(page.locator("#disk-diff pre").first()).toContainText("local");
+  await expect(page.locator("#disk-diff pre").last()).toContainText("remote");
+  await page.keyboard.press("Escape");
+  await fs.rename(watched, watched + ".moved");
+  await refocus();
+  await expect(page.locator("#disk-label")).toContainText("移动或删除");
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, rescued);
+  await page.locator("#disk-copy").click();
+  await expect(filename()).toHaveText("rescued.txt");
+  assert.match(await fs.readFile(rescued, "utf8"), /local/);
+  assert.equal(await fs.readFile(watched + ".moved", "utf8"), "remote");
+  await expect(page.locator("#disk-notice")).toBeHidden();
+  console.log(
+    "PASS: external reload, dirty comparison, rename and rescue to a separate file",
+  );
   await open(original);
   await expect(filename()).toHaveText("source.txt");
   await expect(page.locator("#encoding-status")).toHaveText("UTF-8 · CRLF");
@@ -78,24 +111,28 @@ try {
 
   await page.locator(".cm-content").press("End");
   await page.keyboard.type(" unsaved");
-  await expect(filename()).toHaveText("• utf16.txt");
+  await expect(filename()).toHaveText("utf16.txt");
+  await expect(filename()).toHaveAttribute("data-dirty", "true");
   await app.close();
   app = await launch();
   page = await app.firstWindow();
-  await expect(filename()).toHaveText("• utf16.txt");
+  await expect(filename()).toHaveText("utf16.txt");
+  await expect(filename()).toHaveAttribute("data-dirty", "true");
   await expect(page.locator(".cm-content")).toContainText("unsaved");
   await choose(2);
   await page.locator("#new").click();
-  await expect(filename()).toHaveText("• utf16.txt");
+  await expect(filename()).toHaveText("utf16.txt");
+  await expect(filename()).toHaveAttribute("data-dirty", "true");
   await fs.writeFile(utf16, "external change");
   await save();
-  await expect(filename()).toHaveText("• utf16.txt");
+  await expect(filename()).toHaveText("utf16.txt");
+  await expect(filename()).toHaveAttribute("data-dirty", "true");
   assert.equal(await fs.readFile(utf16, "utf8"), "external change");
 
   await choose(1);
   await open(note);
   await expect(filename()).toHaveText("notes.md");
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await page.locator(".cm-content").press("End");
   await page.evaluate((png) => {
     const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
@@ -235,7 +272,8 @@ try {
   await page.keyboard.insertText(
     originalHtml.replace(/\r\n/g, "\n") + "\n<!-- saved edit -->",
   );
-  await expect(filename()).toHaveText("• demo.HTM");
+  await expect(filename()).toHaveText("demo.HTM");
+  await expect(filename()).toHaveAttribute("data-dirty", "true");
   await save();
   await expect(filename()).toHaveText("demo.HTM");
   assert.equal(
@@ -337,7 +375,8 @@ try {
   });
   await page.locator(".cm-content").press("End");
   await page.keyboard.type(" changed");
-  await expect(filename()).toHaveText("• tree.HTM");
+  await expect(filename()).toHaveText("tree.HTM");
+  await expect(filename()).toHaveAttribute("data-dirty", "true");
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = async (_window, options) => {
       if (!options.buttons?.includes("放弃并退出"))
@@ -354,7 +393,8 @@ try {
   await expect
     .poll(() => app.evaluate(() => globalThis.quilClosePrompted))
     .toBe(true);
-  await expect(filename()).toHaveText("• tree.HTM");
+  await expect(filename()).toHaveText("tree.HTM");
+  await expect(filename()).toHaveAttribute("data-dirty", "true");
   await save();
   await expect(filename()).toHaveText("tree.HTM");
   const closed = page.waitForEvent("close");

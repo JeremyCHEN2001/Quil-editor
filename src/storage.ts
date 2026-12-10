@@ -1,21 +1,33 @@
 import type { Draft } from "./document-session";
 import type { Mode } from "./live-preview";
+export const themeOptions = [
+  { id: "light", label: "浅色" },
+  { id: "night", label: "黑夜" },
+  { id: "forest", label: "丛林" },
+  { id: "glass", label: "玻璃" },
+] as const;
+type Theme = (typeof themeOptions)[number]["id"];
+
 export interface Settings {
   mode: Mode;
+  theme: Theme;
   ratio: number;
   syncScroll: boolean;
   showLineNumbers: boolean;
   sidebar: boolean;
+  outlineSidebar: boolean;
   navigation: boolean;
   typewriter: boolean;
   dim: boolean;
 }
 export const defaults: Settings = {
   mode: "focus",
+  theme: "light",
   ratio: 0.5,
   syncScroll: true,
   showLineNumbers: true,
   sidebar: true,
+  outlineSidebar: false,
   navigation: true,
   typewriter: false,
   dim: false,
@@ -24,6 +36,8 @@ export function readSettings(): Settings {
   try {
     const s = JSON.parse(localStorage.getItem("quil.settings") || "{}");
     return {
+      theme:
+        themeOptions.find(({ id }) => id === s.theme)?.id ?? defaults.theme,
       mode: ["focus", "split", "source"].includes(s.mode) ? s.mode : "focus",
       ratio:
         typeof s.ratio === "number" && Number.isFinite(s.ratio)

@@ -281,6 +281,91 @@ handle("document:activate", (id) => {
   } = pendingDocument);
   pendingDocument = null;
 });
+// A focus check never advances the save baseline until the renderer adopts the snapshot.
+let observedDisk;
+handle("document:disk-state", async (id) => {
+  const file = currentPath,
+    previous = lastSaved;
+  if (!file || id !== sessionId || !previous || nativeSaving || resetting)
+    return null;
+  try {
+    const stat = await fs.lstat(file);
+    if (!stat.isFile() || stat.size > 100 * 1024 * 1024)
+      throw Error("请选择不超过 100 MB 的普通文件。");
+    if ((await fileDigest(file)) === previous) return null;
+    const bytes = Buffer.alloc(stat.size);
+    const handle = await fs.open(file, "r");
+    try {
+      let offset = 0;
+      while (offset < bytes.length) {
+        const { bytesRead } = await handle.read(
+          bytes,
+          offset,
+          bytes.length - offset,
+          offset,
+        );
+        if (!bytesRead) break;
+        offset += bytesRead;
+      }
+      const after = await fs.lstat(file);
+      if (
+        offset !== stat.size ||
+        after.dev !== stat.dev ||
+        after.ino !== stat.ino ||
+        after.size !== stat.size ||
+        after.mtimeMs !== stat.mtimeMs ||
+        after.ctimeMs !== stat.ctimeMs
+      )
+        throw Error("文件正在变化，请稍后切回窗口重试。");
+    } finally {
+      await handle.close();
+    }
+    const hash = digest(bytes);
+    if (
+      id !== sessionId ||
+      currentPath !== file ||
+      previous !== lastSaved ||
+      hash === previous
+    )
+      return null;
+    const decoded = decode(
+      bytes,
+      format.encoding === "GB18030" ? format.encoding : undefined,
+    );
+    observedDisk = {
+      id,
+      file,
+      previous,
+      hash,
+      format: decoded.format,
+      baseline: digest(decoded.text),
+    };
+    return { kind: "changed", hash, ...decoded };
+  } catch (error) {
+    return error.code === "ENOENT"
+      ? { kind: "missing" }
+      : { kind: "unreadable", message: String(error.message) };
+  }
+});
+handle("document:adopt-disk", (id, hash) => {
+  const record = observedDisk;
+  if (
+    !record ||
+    id !== sessionId ||
+    record.id !== id ||
+    record.file !== currentPath ||
+    record.previous !== lastSaved ||
+    record.hash !== hash ||
+    nativeSaving ||
+    resetting
+  )
+    return false;
+  lastSaved = hash;
+  baseline = record.baseline;
+  format = record.format;
+  observedDisk = undefined;
+  return true;
+});
 handle("document:confirm-replace", async () => {
   const { response } = await dialog.showMessageBox(win, {
     type: "warning",

@@ -1,3 +1,4 @@
+import { isolateHistory } from "@codemirror/commands";
 import { StateField, StateEffect } from "@codemirror/state";
 import {
   Decoration,
@@ -15,11 +16,80 @@ export const modeField = StateField.define<Mode>({
   update: (value, tr) =>
     (tr.effects.find((e) => e.is(changeMode))?.value as Mode) ?? value,
 });
+class TaskBox extends WidgetType {
+  constructor(
+    readonly pos: number,
+    readonly checked: boolean,
+    readonly locked: boolean,
+  ) {
+    super();
+  }
+  eq(other: TaskBox) {
+    return (
+      this.pos === other.pos &&
+      this.checked === other.checked &&
+      this.locked === other.locked
+    );
+  }
+  toDOM(view: EditorView) {
+    const box = document.createElement("button");
+    box.type = "button";
+    box.dataset.taskControl = String(this.pos);
+    box.className = "task-box";
+    box.setAttribute("role", "checkbox");
+    box.setAttribute("aria-checked", String(this.checked));
+    box.setAttribute("aria-label", "任务完成状态");
+    box.disabled = this.locked;
+    let startX = 0,
+      startY = 0,
+      drag = false;
+    box.onpointerdown = (e) => {
+      startX = e.clientX;
+      startY = e.clientY;
+      drag = false;
+    };
+    box.onpointermove = (e) => {
+      if (e.buttons && Math.hypot(e.clientX - startX, e.clientY - startY) > 4)
+        drag = true;
+    };
+    box.onmousedown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    box.onclick = (e) => {
+      e.stopPropagation();
+      if (
+        view.state.readOnly ||
+        (e.detail &&
+          (drag || Math.hypot(e.clientX - startX, e.clientY - startY) > 4))
+      )
+        return;
+      const current = view.state.doc.sliceString(this.pos - 1, this.pos + 2);
+      if (!/^\[[ xX]\]$/.test(current)) return;
+      view.dispatch({
+        changes: {
+          from: this.pos,
+          to: this.pos + 1,
+          insert: current === "[ ]" ? "x" : " ",
+        },
+        annotations: isolateHistory.of("full"),
+        userEvent: "input.task",
+      });
+      if (e.detail === 0)
+        view.dom
+          .querySelector<HTMLButtonElement>(`[data-task-control="${this.pos}"]`)
+          ?.focus({ preventScroll: true });
+    };
+    return box;
+  }
+}
 class RenderedBlock extends WidgetType {
   constructor(
     readonly text: string,
     readonly from: number,
     readonly references: string,
+    readonly tasks: number[],
+    readonly locked: boolean,
     readonly render: () => string,
   ) {
     super();
@@ -28,6 +98,7 @@ class RenderedBlock extends WidgetType {
     return (
       other.text === this.text &&
       other.from === this.from &&
+      other.locked === this.locked &&
       other.references === this.references
     );
   }
@@ -35,11 +106,23 @@ class RenderedBlock extends WidgetType {
     const el = document.createElement("div");
     el.className = "live-block prose";
     el.innerHTML = this.render();
+    const positions = new Set(this.tasks);
+    for (const marker of el.querySelectorAll<HTMLElement>("[data-task-pos]")) {
+      const pos = Number(marker.dataset.taskPos);
+      if (positions.has(pos))
+        marker.replaceWith(
+          new TaskBox(
+            pos,
+            view.state.doc.sliceString(pos, pos + 1) !== " ",
+            this.locked,
+          ).toDOM(view),
+        );
+    }
     textPositions.set(el, (caret) => this.sourcePosition(el, caret));
     el.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
       const target = event.target as Element;
-      if (target.closest(".object-edit")) return;
+      if (target.closest(".object-edit,.task-box")) return;
       event.preventDefault();
       if (target.closest("table,img")) {
         this.requestObject(el, target);
@@ -96,7 +179,11 @@ class RenderedBlock extends WidgetType {
     );
   }
   ignoreEvent(event: Event) {
-    return event.type === "mousedown";
+    return (
+      (event.target instanceof Element &&
+        !!event.target.closest(".task-box")) ||
+      event.type === "mousedown"
+    );
   }
 }
 const textPositions = new WeakMap<Element, (caret: Range) => number>();
@@ -171,6 +258,7 @@ export const livePreview = StateField.define<DecorationSet>({
   update(value, tr) {
     if (tr.state.field(modeField) !== "focus") return Decoration.none;
     if (
+      tr.startState.readOnly === tr.state.readOnly &&
       !tr.docChanged &&
       !tr.selection &&
       !tr.effects.some((e) => e.is(changeMode))
@@ -192,6 +280,17 @@ export const livePreview = StateField.define<DecorationSet>({
           r.to >= from && (r.from < to || (to === doc.length && r.from === to)),
       );
       if (isEditing) {
+        for (const pos of block.tasks) {
+          ranges.push(
+            Decoration.replace({
+              widget: new TaskBox(
+                pos,
+                doc.sliceString(pos, pos + 1) !== " ",
+                tr.state.readOnly,
+              ),
+            }).range(pos - 1, pos + 2),
+          );
+        }
         syntaxTree(tr.state).iterate({
           from,
           to,
@@ -229,6 +328,8 @@ export const livePreview = StateField.define<DecorationSet>({
             doc.sliceString(from, to),
             from,
             references,
+            block.tasks,
+            tr.state.readOnly,
             block.render,
           ),
           block: true,

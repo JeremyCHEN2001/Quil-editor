@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("quil", {
     ipcRenderer.invoke("asset:import-batch", data, id),
   finishImages: (token, keep) =>
     ipcRenderer.invoke("asset:finish-batch", token, keep),
+  diskState: (id) => ipcRenderer.invoke("document:disk-state", id),
+  adoptDisk: (id, hash) => ipcRenderer.invoke("document:adopt-disk", id, hash),
   reset: () => ipcRenderer.invoke("document:reset"),
   open: (encoding) => ipcRenderer.invoke("document:open", encoding),
   activate: (id) => ipcRenderer.invoke("document:activate", id),

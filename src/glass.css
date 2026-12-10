@@ -1,0 +1,209 @@
+.glass-definitions {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+@media screen {
+  :root[data-theme="glass"] {
+    --canvas: #dce9f8;
+    --paper: #f8fbff;
+    --source: #eff5ff;
+    --chrome: #eaf3fd;
+    --toolbar: #ebf3fd;
+    --sidebar: #e8f0fe;
+    --panel: #ecf5ff;
+    --field: #f9fcff;
+    --subtle: #e2ecfa;
+    --hover: #dce9fa;
+    --selected: #d7e6fa;
+    --selection: #c4dbfa;
+    --active-line: #e3edfc;
+    --border: #cedbed;
+    --control-border: #809ab9;
+    --focus: #3c6da9;
+    --text: #233144;
+    --prose: #303d52;
+    --heading: #1f3049;
+    --muted: #475b73;
+    --faint: #566b84;
+    --accent: #335d96;
+    --accent-text: #2c548a;
+    --accent-fill: #375f96;
+    --code: #355780;
+    --scrim: #26436548;
+    --shadow: #28466b38;
+    --glass-tint: rgb(244 249 255 / 90%);
+    --glass-rim: rgb(255 255 255 / 90%);
+
+    --syntax-meta: #435e7e;
+    --syntax-keyword: #653ca1;
+    --syntax-atom: #34529c;
+    --syntax-literal: #23634f;
+    --syntax-string: #9b383e;
+    --syntax-escape: #9b4a2c;
+    --syntax-variable: #354a9a;
+    --syntax-type: #146760;
+    --syntax-property: #295e86;
+    --syntax-comment: #526984;
+  }
+
+  [data-theme="glass"] #app {
+    background:
+      radial-gradient(
+        ellipse 380px 300px at 0% 104%,
+        transparent 57%,
+        #ebfbff88 61%,
+        transparent 77%
+      ),
+      radial-gradient(ellipse at 4% 100%, #abdde7, transparent 42%),
+      radial-gradient(ellipse at 94% 39%, #adc5f5, transparent 47%),
+      radial-gradient(ellipse at 10% 0%, #d4c8f3, transparent 43%),
+      linear-gradient(140deg, #edf6fd, #d7e7fa);
+  }
+
+  [data-theme="glass"] #workspace {
+    background-image: linear-gradient(
+      145deg,
+      #fdfdff,
+      var(--paper) 48%,
+      #eef4fd
+    );
+    box-shadow: inset 0 1px 0 #fff;
+  }
+
+  [data-theme="glass"] #titlebar,
+  [data-theme="glass"] #toolbar,
+  [data-theme="glass"] #sidebar,
+  [data-theme="glass"] #app > footer {
+    background-color: rgb(232 242 255 / 45%);
+    border-color: rgb(255 255 255 / 70%);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 68%);
+  }
+
+  [data-theme="glass"] #sidebar {
+    background-image: linear-gradient(
+      166deg,
+      rgb(255 255 255 / 46%),
+      transparent 65%
+    );
+    box-shadow: inset -1px 0 0 rgb(255 255 255 / 66%);
+  }
+
+  [data-theme="glass"] #toolbar,
+  [data-theme="glass"] #menu,
+  [data-theme="glass"] .mode-group {
+    --glass-light-x: 26%;
+    --glass-light-y: 0%;
+    background-image:
+      radial-gradient(
+        ellipse 170px 95px at var(--glass-light-x) var(--glass-light-y),
+        rgb(255 255 255 / 72%),
+        rgb(255 255 255 / 20%) 57%,
+        transparent
+      ),
+      linear-gradient(150deg, rgb(255 255 255 / 28%), transparent 72%);
+  }
+
+  [data-theme="glass"]
+    :is(
+      #menu,
+      .navigation-dialog,
+      .object-dialog,
+      .tutorial-dialog,
+      #disk-diff,
+      .format-menu,
+      .help-menu
+    ) {
+    background-color: var(--glass-tint);
+    border-color: var(--glass-rim);
+    border-radius: 15px;
+    box-shadow:
+      inset 0 1px 0 var(--glass-rim),
+      inset 0 -1px 0 rgb(106 141 181 / 20%),
+      0 12px 28px var(--shadow);
+  }
+
+  [data-theme="glass"] #menu {
+    transform-origin: top right;
+  }
+
+  [data-theme="glass"] .mode-group {
+    background-color: rgb(164 194 232 / 18%);
+    border-color: var(--glass-rim);
+    border-radius: 11px;
+    box-shadow: inset 0 1px 2px rgb(87 124 173 / 15%);
+  }
+
+  [data-theme="glass"] .mode-group button[aria-checked="true"] {
+    background: linear-gradient(160deg, #fff, #e8f3ff);
+    border-radius: 8px;
+    box-shadow:
+      inset 0 1px 0 #fff,
+      0 1px 5px #2d518845;
+  }
+
+  [data-theme="glass"] #more {
+    background: linear-gradient(155deg, #ffffffd9, #c5dbf488);
+    box-shadow:
+      inset 0 1px 1px #fff,
+      0 1px 4px #36568838;
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    [data-theme="glass"] {
+      --glass-tint: rgb(244 249 255 / 65%);
+    }
+
+    [data-theme="glass"] :is(#titlebar, #toolbar, #sidebar, #app > footer) {
+      backdrop-filter: blur(14px) saturate(135%);
+    }
+
+    [data-theme="glass"]
+      :is(
+        #menu,
+        .navigation-dialog,
+        .object-dialog,
+        .tutorial-dialog,
+        #disk-diff,
+        .format-menu,
+        .help-menu
+      ) {
+      backdrop-filter: blur(12px) saturate(140%);
+    }
+  }
+
+  [data-theme="glass"].has-glass-refraction :is(#menu, .navigation-dialog) {
+    backdrop-filter: url("#quil-glass-refraction") blur(4px) saturate(145%);
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  [data-theme="glass"] :is(.mode-group button, #more, #menu button) {
+    transition:
+      background-color 130ms ease,
+      box-shadow 130ms ease,
+      transform 130ms ease;
+  }
+
+  [data-theme="glass"] :is(.mode-group button, #more, #menu button):active {
+    transform: scale(0.97);
+  }
+
+  [data-theme="glass"] #menu:not([hidden]),
+  [data-theme="glass"] .navigation-dialog[open] {
+    animation: quil-glass-open 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes quil-glass-open {
+    from {
+      transform: translateY(-5px) scale(0.985);
+    }
+
+    to {
+      transform: none;
+    }
+  }
+}

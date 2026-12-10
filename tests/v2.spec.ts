@@ -30,7 +30,7 @@ test("table editing adds rows and columns with a single undo across modes", asyn
   expect(text).toContain("changed");
   expect(text).toContain("new row");
   expect(text).toContain(":---:");
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await page.evaluate(() => (window as any).__quil.undo());
   expect(
     await page.evaluate(() => (window as any).__quil.view.state.doc.toString()),
@@ -154,11 +154,11 @@ test("mode roundtrips preserve scroll inside multi-line tables", async ({
     (window as any).__quil.scrollSync.sourceLine(),
   );
   for (let i = 0; i < 6; i++) {
-    await page.getByRole("radio", { name: "专注模式" }).click();
+    await page.getByRole("radio", { name: "即时编辑模式" }).click();
     await page.waitForTimeout(70);
     await page.getByRole("radio", { name: "分屏模式" }).click();
     await page.waitForTimeout(70);
-    await page.getByRole("radio", { name: "仅源码模式" }).click();
+    await page.getByRole("radio", { name: "源码模式" }).click();
     await page.waitForTimeout(70);
   }
   const final = await page.evaluate(() =>

@@ -80,7 +80,7 @@ test("outline follows Markdown parsing, includes setext and ignores mixed fences
       () => (window as any).__quil.view.state.selection.main.head,
     ),
   ).toBe(source.indexOf("Subtitle"));
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await page.evaluate(() => {
     const v = (window as any).__quil.view;
     v.dispatch({
@@ -187,7 +187,8 @@ test.describe("workspace navigation", () => {
       page.locator("#navigation-results").getByRole("option").nth(1),
     ).toHaveAttribute("aria-selected", "true");
     await input.press("Enter");
-    await expect(page.locator("#filename")).toHaveText("• notes.txt");
+    await expect(page.locator("#filename")).toHaveText("notes.txt");
+    await expect(page.locator("#filename")).toHaveAttribute("data-dirty", "true");
     expect(await page.evaluate(() => (window as any).opened)).toEqual([
       "nested/notes.txt",
     ]);
@@ -299,7 +300,8 @@ test("startup IPC failure preserves recovery until an explicit retry succeeds", 
   ).toBeNull();
   await page.evaluate(() => sessionStorage.setItem("storageReady", "1"));
   await page.getByRole("button", { name: "重试恢复" }).click();
-  await expect(page.locator("#filename")).toHaveText("• recover.md");
+  await expect(page.locator("#filename")).toHaveText("recover.md");
+  await expect(page.locator("#filename")).toHaveAttribute("data-dirty", "true");
   await expect(page.locator(".cm-content")).toContainText("protected");
 });
 

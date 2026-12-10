@@ -4,7 +4,9 @@ Quil 当前是**开发预览版**：安装包未购买开发者证书做签名�
 
 ## 下载
 
-最新版本：<https://github.com/JeremyCHEN2001/Quil-editor/releases>
+在 [Quil Releases](https://github.com/JeremyCHEN2001/Quil-editor/releases) 按版本标签选择安装包。
+
+使用 `v1.0.0-rc.1` 时，Markdown 的即时编辑视图标为「专注」，纯享模式入口在底部。当前源码的界面截图、任务框和外部文件变更说明见 [开发版使用说明](../README.md#安装包与当前源码)。
 
 | 你的系统 | 下载文件 |
 | --- | --- |

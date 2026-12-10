@@ -38,20 +38,21 @@ test("HTML opens highlighted, previews unsaved edits and downloads original sour
     "color",
     "rgb(0, 0, 255)",
   );
-  await expect(page.locator("#filename")).toHaveText("• Example.HTML");
+  await expect(page.locator("#filename")).toHaveText("Example.HTML");
+  await expect(page.locator("#filename")).toHaveAttribute("data-dirty", "true");
 
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await expect(page.locator("#preview iframe")).toHaveCount(0);
   await page.getByRole("radio", { name: "分屏模式" }).click();
   await expect(preview.getByRole("heading")).toHaveText("Unsaved edit");
-  await page.getByRole("radio", { name: "专注模式" }).click();
+  await page.getByRole("radio", { name: "预览模式" }).click();
   await expect(page.locator("#editor-pane")).toBeHidden();
   await expect(preview.getByRole("heading")).toHaveText("Unsaved edit");
   await expect(page.locator("#preview iframe")).toHaveAttribute(
     "sandbox",
     "allow-scripts",
   );
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await expect(source).toBeVisible();
   await source.press("ControlOrMeta+z");
   await page.getByRole("radio", { name: "分屏模式" }).click();
@@ -111,17 +112,18 @@ test("static preview blocks scripts, navigation and requests from author HTML an
 test("a new HTML file uses the split layout without changing the Markdown view preference", async ({
   page,
 }) => {
-  await page.getByRole("radio", { name: "专注模式" }).click();
+  await page.getByRole("radio", { name: "即时编辑模式" }).click();
   await page.locator("#new").click();
   await page.getByLabel("文档格式").selectOption("html");
-  await expect(page.locator("#filename")).toHaveText("• 未命名.html");
+  await expect(page.locator("#filename")).toHaveText("未命名.html");
+  await expect(page.locator("#filename")).toHaveAttribute("data-dirty", "true");
   await expect(page.getByRole("radio", { name: "分屏模式" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await page.getByLabel("文档格式").selectOption("markdown");
-  await expect(page.getByRole("radio", { name: "专注模式" })).toHaveAttribute(
+  await expect(page.getByRole("radio", { name: "即时编辑模式" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
@@ -179,7 +181,7 @@ test("HTML find reveals source and focuses the search box from toolbar, palette 
     buffer: Buffer.from("<h1>Find this</h1>"),
   });
   for (const entry of ["toolbar", "palette", "iframe"]) {
-    await page.getByRole("radio", { name: "专注模式" }).click();
+    await page.getByRole("radio", { name: "预览模式" }).click();
     if (entry === "toolbar") await page.locator("#search").click();
     if (entry === "palette") {
       await page.keyboard.press("ControlOrMeta+k");

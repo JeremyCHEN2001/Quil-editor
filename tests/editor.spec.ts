@@ -61,7 +61,7 @@ test("1000 mode switches preserve content and selection without editor recreatio
 test("source mode creates no preview; split renders edits and focus renders inactive blocks", async ({
   page,
 }) => {
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await expect(page.locator("#preview")).toBeEmpty();
   await expect(page.locator(".live-block")).toHaveCount(0);
   await page.evaluate(() => {
@@ -83,13 +83,13 @@ test("source mode creates no preview; split renders edits and focus renders inac
     v.dispatch({ changes: { from: 2, to: 14, insert: "Updated" } });
   });
   await expect(page.locator("#preview h1")).toHaveText("Updated");
-  await page.getByRole("radio", { name: "专注模式" }).click();
+  await page.getByRole("radio", { name: "即时编辑模式" }).click();
   await expect(page.locator(".live-block strong")).toHaveText("bold");
 });
 test("settings and recovery persist, new document resets its history", async ({
   page,
 }) => {
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await page.evaluate(() => {
     const v = (window as any).__quil.view;
     v.dispatch({
@@ -99,7 +99,7 @@ test("settings and recovery persist, new document resets its history", async ({
   await page.waitForTimeout(450);
   await page.reload();
   await page.waitForFunction(() => !!(window as any).__quil);
-  await expect(page.getByRole("radio", { name: "仅源码模式" })).toHaveAttribute(
+  await expect(page.getByRole("radio", { name: "源码模式" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
@@ -141,7 +141,7 @@ test("keyboard mode cycle, ratio clamp and no-document state", async ({
   await expect(page.locator("#divider")).toHaveAttribute("aria-valuenow", "50");
   await page.locator("#more").click();
   await page.locator("#close").click();
-  await expect(page.getByRole("radio", { name: "专注模式" })).toBeDisabled();
+  await expect(page.locator(".mode-group")).toBeHidden();
   await expect(page.locator("#empty")).toBeVisible();
 });
 test("renders mermaid asynchronously", async ({ page }) => {

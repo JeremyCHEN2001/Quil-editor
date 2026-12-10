@@ -96,10 +96,53 @@ for (const kind of ["html_block", "html_inline"])
         "srcset",
         "background",
         "poster",
+        "data-task-pos",
         "data-source-line",
         "data-source-end",
       ],
     });
+// Only the first paragraph on a list marker's own line can start a task.
+md.core.ruler.before("inline", "tasks", (state) => {
+  if (!state.src.includes("[")) return;
+  const lines = state.src.split("\n");
+  const offsets: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    offsets.push(offset);
+    offset += line.length + 1;
+  }
+  state.tokens.forEach((token, i) => {
+    const item = state.tokens[i - 2];
+    if (
+      token.type !== "inline" ||
+      item?.type !== "list_item_open" ||
+      !item.map ||
+      token.map?.[0] !== item.map[0] ||
+      !/^\[[ xX]\](?:[ \t]|$)/.test(token.content)
+    )
+      return;
+    const line = lines[item.map[0]];
+    const match =
+      /^(?:[ \t>]*)(?:[-+*]|\d+[.)])[ \t]+\[([ xX])\](?=[ \t]|$)/.exec(line);
+    if (!match) return;
+    token.meta = {
+      ...token.meta,
+      taskPos: offsets[item.map[0]] + match[0].length - 2,
+      checked: match[1] !== " ",
+    };
+    token.content = token.content.slice(3);
+  });
+});
+md.core.ruler.after("inline", "task_marker", (state) => {
+  for (const token of state.tokens) {
+    if (token.meta?.taskPos === undefined || !token.children) continue;
+    const marker = new state.Token("task_marker", "span", 0);
+    marker.meta = token.meta;
+    token.children.unshift(marker);
+  }
+});
+md.renderer.rules.task_marker = (tokens, i) =>
+  `<span data-task-pos="${tokens[i].meta.taskPos}">${tokens[i].meta.checked ? "☑" : "☐"}</span>`;
 md.core.ruler.push("source_lines", (state) => {
   if (!state.env.annotate) return;
   for (const token of state.tokens) {
@@ -181,6 +224,13 @@ function parseDocument(text: string) {
     blocks: groups.map(({ fromLine, toLine, start }, index) => ({
       fromLine,
       toLine,
+      tasks: tokens
+        .slice(start, groups[index + 1]?.start)
+        .flatMap((token) =>
+          typeof token.meta?.taskPos === "number"
+            ? [token.meta.taskPos as number]
+            : [],
+        ),
       render: () =>
         cleanMarkdown(
           md.renderer.render(

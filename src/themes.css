@@ -1,0 +1,204 @@
+:root {
+  color-scheme: light;
+  --canvas: #fafbf8;
+  --paper: #fdfefb;
+  --source: #f6f8f2;
+  --chrome: #f5f7f1;
+  --toolbar: #fcfdf9;
+  --sidebar: #f3f5ef;
+  --panel: #fcfdf8;
+  --field: #fff;
+  --subtle: #edf1e9;
+  --hover: #e9eee6;
+  --selected: #e2ecdf;
+  --selection: #cbdcc2;
+  --active-line: #a1b88e0d;
+  --border: #e5e8e1;
+  --control-border: #a5b8a9;
+  --focus: #527b5a;
+  --text: #343b35;
+  --prose: #46513e;
+  --heading: #303e2b;
+  --muted: #63705e;
+  --faint: #626f5d;
+  --accent: #47705b;
+  --accent-text: #375f46;
+  --accent-fill: #47694f;
+  --on-accent: #fff;
+  --code: #4f6645;
+  --error: #944126;
+  --error-surface: #f3ddd6;
+  --warning: #604a20;
+  --warning-surface: #f6f1df;
+  --match: #f3e6af;
+  --match-current: #f0cf9f;
+  --mark-text: #47371e;
+  --scrim: #26351e55;
+  --shadow: #26351e25;
+  --diagram-paper: transparent;
+
+  --syntax-meta: #404740;
+  --syntax-keyword: #708;
+  --syntax-atom: #219;
+  --syntax-literal: #164;
+  --syntax-string: #a11;
+  --syntax-escape: #a43a14;
+  --syntax-variable: #3034a4;
+  --syntax-type: #076d4b;
+  --syntax-property: #254b70;
+  --syntax-comment: #785e23;
+}
+
+@media screen {
+  :root[data-theme="night"] {
+    color-scheme: dark;
+    --canvas: #191d1b;
+    --paper: #191d1b;
+    --source: #171c19;
+    --chrome: #202622;
+    --toolbar: #1d231f;
+    --sidebar: #222825;
+    --panel: #272f2a;
+    --field: #1c231f;
+    --subtle: #2c3730;
+    --hover: #333f37;
+    --selected: #354a3e;
+    --selection: #364f44;
+    --active-line: #28352c;
+    --border: #354139;
+    --control-border: #71877a;
+    --focus: #9fc7ae;
+    --text: #e4eae5;
+    --prose: #dde6de;
+    --heading: #f0f5ef;
+    --muted: #b3c3b8;
+    --faint: #a0b3a6;
+    --accent: #a3c9ad;
+    --accent-text: #bce1c6;
+    --accent-fill: #a3c9ad;
+    --on-accent: #1a2c21;
+    --code: #c1d9c4;
+    --error: #f1aba3;
+    --error-surface: #563634;
+    --warning: #f2d39f;
+    --warning-surface: #3e3224;
+    --match: #594823;
+    --match-current: #624a36;
+    --mark-text: #fbebc8;
+    --scrim: #0b100cd0;
+    --shadow: #090d0ba0;
+    --diagram-paper: #f1f3ee;
+
+    --syntax-meta: #accdb9;
+    --syntax-keyword: #ddbcf3;
+    --syntax-atom: #b7caff;
+    --syntax-literal: #b1d9b8;
+    --syntax-string: #edbca7;
+    --syntax-escape: #f4d192;
+    --syntax-variable: #a9ccee;
+    --syntax-type: #99ddcc;
+    --syntax-property: #a8d6e9;
+    --syntax-comment: #a2b6a8;
+  }
+
+  :root[data-theme="forest"] {
+    color-scheme: dark;
+    --canvas: #28382a;
+    --paper: #28382a;
+    --source: #223126;
+    --chrome: #223326;
+    --toolbar: #26372a;
+    --sidebar: #1b2b22;
+    --panel: #2e4032;
+    --field: #223328;
+    --subtle: #344939;
+    --hover: #3b5140;
+    --selected: #44543a;
+    --selection: #47583c;
+    --active-line: #344637;
+    --border: #4b5e49;
+    --control-border: #818f6e;
+    --focus: #dfbd7e;
+    --text: #f4ead4;
+    --prose: #f0e6d0;
+    --heading: #f9efd7;
+    --muted: #d1c8ac;
+    --faint: #bec5a6;
+    --accent: #d5b677;
+    --accent-text: #ecd2a0;
+    --accent-fill: #d5b677;
+    --on-accent: #293521;
+    --code: #e6d6ac;
+    --error: #fac0aa;
+    --error-surface: #60403a;
+    --warning: #f3d8a8;
+    --warning-surface: #4b402d;
+    --match: #5d4d2c;
+    --match-current: #665035;
+    --mark-text: #f9ebca;
+    --scrim: #101a14c4;
+    --shadow: #101a1499;
+    --diagram-paper: #f4efe0;
+
+    --syntax-meta: #d2c8a8;
+    --syntax-keyword: #e3c1e9;
+    --syntax-atom: #b9d5ef;
+    --syntax-literal: #b9dca1;
+    --syntax-string: #f1c791;
+    --syntax-escape: #f2d2a6;
+    --syntax-variable: #bdd2ed;
+    --syntax-type: #aedbd0;
+    --syntax-property: #acdccc;
+    --syntax-comment: #bbc59e;
+  }
+
+  [data-theme="forest"] #titlebar {
+    background-image: linear-gradient(108deg, #203027, #2e4333 64%, #24362a);
+  }
+
+  [data-theme="forest"] #workspace {
+    background-image: linear-gradient(120deg, #25362a, #2d4031);
+  }
+
+  [data-theme="forest"]
+    #workspace:is([data-mode="split"], [data-mode="source"])
+    #editor-pane {
+    background-image: linear-gradient(120deg, #213126, #293b2d);
+  }
+
+  [data-theme="forest"] #sidebar {
+    isolation: isolate;
+    background-image: linear-gradient(165deg, #1b2b22, #273b2e);
+  }
+
+  [data-theme="forest"] #sidebar::before,
+  [data-theme="forest"]
+    #workspace[data-format="markdown"][data-mode="focus"]::before {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    pointer-events: none;
+    background: url("./forest-vignette.jpg") right bottom / cover no-repeat;
+  }
+
+  [data-theme="forest"] #sidebar::before {
+    z-index: -1;
+    width: 100%;
+    height: min(54%, 345px);
+    opacity: 0.5;
+    mask-image: linear-gradient(transparent, #000 50%);
+  }
+
+  [data-theme="forest"]
+    #workspace[data-format="markdown"][data-mode="focus"]::before {
+    /* Restrict the artwork to the margin outside the centered writing column. */
+    width: clamp(0px, (100% - var(--reading-width)) / 2, 252px);
+    height: min(56%, 420px);
+    opacity: 0.44;
+    mask-image:
+      linear-gradient(transparent, #000 46%),
+      linear-gradient(90deg, transparent, #000 73%);
+    mask-composite: intersect;
+  }
+}

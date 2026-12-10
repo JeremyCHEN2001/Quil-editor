@@ -69,7 +69,7 @@ try {
   await searchInput.press("Enter");
   await expect(page.locator("#filename")).toHaveText("original.md");
   // The selection must survive activation of a real file via the sandboxed IPC bridge.
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await expect(page.locator("#position")).toContainText("行 3");
   await page.locator('.tree-entry[data-path="chapters/child.md"]').click();
   await page.getByRole("radio", { name: "分屏模式" }).click();
@@ -101,7 +101,7 @@ try {
   await page.getByRole("radio", { name: "分屏模式" }).click();
   await page.waitForSelector("#preview h1");
   assert.equal(await page.locator("#preview h1").textContent(), "Native file");
-  await page.getByRole("radio", { name: "仅源码模式" }).click();
+  await page.getByRole("radio", { name: "源码模式" }).click();
   await page.locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type(" Saved edit.");
@@ -126,7 +126,7 @@ try {
   assert.equal(assets.length, 2);
   await page.locator("#save").click();
   await page.waitForFunction(
-    () => !document.querySelector("#filename").textContent.startsWith("•"),
+    () => document.querySelector("#filename").dataset.dirty === "false",
   );
   assert.match(await fs.readFile(original, "utf8"), /Saved edit/);
   await page.locator("#new").click();
@@ -179,7 +179,7 @@ try {
     assert.equal(await fs.readFile(file, "utf8"), content);
     await page.locator("#save").click();
     await page.waitForFunction(
-      () => !document.querySelector("#filename").textContent.startsWith("•"),
+      () => document.querySelector("#filename").dataset.dirty === "false",
     );
     const saved = await fs.readFile(file, "utf8");
     if (filename.endsWith("txt")) assert.equal(saved, content);
@@ -193,9 +193,17 @@ try {
   await page.waitForFunction(
     () => document.querySelector("#preview img")?.naturalWidth === 1,
   );
+  await page.locator("#more").click();
+  await page
+    .getByRole("group", { name: "主题", exact: true })
+    .getByText("玻璃", { exact: true })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "glass");
+  await page.keyboard.press("Escape");
   await app.close();
   app = await launch();
   const restored = await app.firstWindow();
+  await expect(restored.locator("html")).toHaveAttribute("data-theme", "glass");
   await restored.waitForSelector('.tree-entry[data-path="original.md"]');
   await restored.waitForFunction(
     () => document.querySelector("#preview img")?.naturalWidth === 1,

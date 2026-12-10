@@ -28,7 +28,7 @@ test("incremental preview keeps unchanged blocks and maps clicks into text", asy
         (window as any).savedHeading === document.querySelector("#preview h1"),
     ),
   ).toBe(true);
-  await page.getByRole("radio", { name: "专注模式" }).click();
+  await page.getByRole("radio", { name: "即时编辑模式" }).click();
   await page.locator(".live-block strong").click();
   const pos = await page.evaluate(
     () => (window as any).__quil.view.state.selection.main.head,
@@ -57,7 +57,7 @@ test("Chromium IME composition commits once and survives mode switches", async (
   });
   await cdp.send("Input.insertText", { text: "中文输入" });
   await page.getByRole("radio", { name: "分屏模式" }).click();
-  await page.getByRole("radio", { name: "专注模式" }).click();
+  await page.getByRole("radio", { name: "即时编辑模式" }).click();
   expect(
     await page.evaluate(() => (window as any).__quil.view.state.doc.toString()),
   ).toBe("中文输入");
@@ -123,7 +123,7 @@ test("HTML export visual matrix preserves headings tables math and diagrams", as
       },
     });
   });
-  for (const mode of ["专注模式", "分屏模式", "仅源码模式"]) {
+  for (const mode of ["即时编辑模式", "分屏模式", "源码模式"]) {
     await page.getByRole("radio", { name: mode, exact: true }).click();
     await page.locator("#more").click();
     const pending = page.waitForEvent("download");

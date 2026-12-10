@@ -19,6 +19,7 @@ export function setupFileTree(
   bridge: WorkspaceBridge | undefined,
   open: (entry: TreeEntry) => Promise<boolean>,
   notify: (message: string) => void,
+  onWorkspace: () => void,
 ) {
   const controls = document.createElement("div");
   controls.className = "tree-controls";
@@ -29,7 +30,7 @@ export function setupFileTree(
   refresh.textContent = "↻";
   refresh.title = "刷新文件树";
   refresh.id = "refresh-tree";
-  refresh.disabled = true;
+  refresh.hidden = true;
   const label = document.createElement("div");
   label.className = "tree-root";
   const tree = document.createElement("nav");
@@ -99,7 +100,8 @@ export function setupFileTree(
     expanded.clear();
     selected = "";
     label.textContent = root.name;
-    refresh.disabled = false;
+    refresh.hidden = false;
+    onWorkspace();
     await draw(tree, root.entries);
   }
   choose.onclick = async () => {
