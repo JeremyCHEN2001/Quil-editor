@@ -122,40 +122,57 @@ test("disk comparisons navigate between far-apart change hunks", async ({
   await expect(dialog.locator("pre").first()).toContainText("local line 3");
 });
 
-test("web leaves print and desktop workspace shortcuts to the browser", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await expect(page.locator(".cm-content")).toBeVisible();
-  const allowed = await page.evaluate(() =>
-    [
-      { key: "p", ctrlKey: true },
-      { key: "p", metaKey: true },
-      { key: "f", shiftKey: true, ctrlKey: true },
-    ].map((options) =>
-      document.querySelector(".cm-content")!.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          ...options,
-          bubbles: true,
-          cancelable: true,
-        }),
+for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
+  test(`web leaves printing and workspace shortcuts to the browser (${platform})`, async ({
+    page,
+  }) => {
+    await page.addInitScript((platform) => {
+      Object.defineProperty(navigator, "platform", { value: platform });
+    }, platform);
+    await page.goto("/");
+    const editor = page.locator(".cm-content");
+    await expect(editor).toBeVisible();
+    await editor.focus();
+    const allowed = await editor.evaluate((element) =>
+      [
+        { key: "p", ctrlKey: true },
+        { key: "p", metaKey: true },
+        { key: "f", shiftKey: true, ctrlKey: true },
+        { key: "F", shiftKey: true, ctrlKey: true },
+        { key: "f", shiftKey: true, metaKey: true },
+      ].map((options) =>
+        element.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            ...options,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
       ),
-    ),
-  );
-  expect(allowed).toEqual([true, true, true]);
-  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
-  await expect(page.locator("#print-content")).toContainText("给思考");
-  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-  await expect(page.locator("#print-content")).toHaveCount(0);
-  await page.keyboard.press("ControlOrMeta+k");
-  const results = page.getByRole("listbox");
-  await expect(
-    results.getByRole("option", { name: /查找与替换/ }),
-  ).toBeVisible();
-  await expect(
-    results.getByRole("option", { name: /打开文件夹|搜索工作区|快速打开/ }),
-  ).toHaveCount(0);
-});
+    );
+    expect(allowed).toEqual([true, true, true, true, true]);
+    const modifier = platform === "MacIntel" ? "Meta" : "Control";
+    const search = page.locator(".cm-search input[name=search]");
+    await editor.press(`${modifier}+Shift+f`);
+    await expect(search).toHaveCount(0);
+    await editor.press(`${modifier}+f`);
+    await expect(search).toBeFocused();
+    await search.press("Escape");
+    await expect(search).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+    await expect(page.locator("#print-content")).toContainText("给思考");
+    await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+    await expect(page.locator("#print-content")).toHaveCount(0);
+    await page.keyboard.press(`${modifier}+k`);
+    const results = page.getByRole("listbox");
+    await expect(
+      results.getByRole("option", { name: /查找与替换/ }),
+    ).toBeVisible();
+    await expect(
+      results.getByRole("option", { name: /打开文件夹|搜索工作区|快速打开/ }),
+    ).toHaveCount(0);
+  });
+}
 
 test("web copies recover encoding metadata and ask before normalizing mixed newlines", async ({
   page,

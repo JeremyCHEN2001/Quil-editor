@@ -397,15 +397,8 @@ function createState(text: string, filename = name) {
       readonlyConfig.of([]),
       keymap.of([
         ...historyKeymap,
-        {
-          key: "Mod-f",
-          run: () => {
-            findInDocument();
-            return true;
-          },
-        },
-        ...searchKeymap,
-
+        // The document handler distinguishes Find from Shift+Find.
+        ...searchKeymap.filter((binding) => binding.key !== "Mod-f"),
         ...editingKeymap,
         indentWithTab,
         {

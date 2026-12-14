@@ -231,7 +231,8 @@ test.describe("workspace navigation", () => {
   test("workspace search rejects stale responses and locates a JSON match after formatting", async ({
     page,
   }) => {
-    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await page.locator(".cm-content").press("ControlOrMeta+Shift+f");
+    await expect(page.locator(".cm-search")).toHaveCount(0);
     const input = page.getByRole("combobox", { name: "搜索工作区" });
     await expect(page.locator("#navigation-status")).toContainText(
       "未保存修改",
