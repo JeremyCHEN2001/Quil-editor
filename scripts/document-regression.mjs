@@ -18,6 +18,30 @@ const copy = path.join(outputDir, "copy.md");
 const pixel =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=";
 let app;
+let failed = false;
+async function closeDesktop() {
+  if (!app) return;
+  const child = app.process();
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  let watchdog;
+  try {
+    await Promise.race([
+      app.close(),
+      new Promise((_, reject) => {
+        watchdog = setTimeout(
+          () =>
+            reject(new Error("Native document smoke: Electron did not exit")),
+          10_000,
+        );
+      }),
+    ]);
+  } catch (error) {
+    child.kill("SIGKILL");
+    throw error;
+  } finally {
+    clearTimeout(watchdog);
+  }
+}
 try {
   await fs.mkdir(outputDir);
   await fs.writeFile(original, "first\r\nsecond\r\n");
@@ -47,6 +71,11 @@ try {
     await page.locator("#open").click();
   };
   const save = () => page.locator("#save").click();
+  const saveEdited = async () => {
+    await expect(filename()).toHaveAttribute("data-dirty", "true");
+    await save();
+    await expect(filename()).toHaveAttribute("data-dirty", "false");
+  };
   const choose = (response) =>
     app.evaluate(({ dialog }, answer) => {
       dialog.showMessageBox = async () => ({ response: answer });
@@ -93,7 +122,7 @@ try {
   await expect(filename()).toHaveText("source.txt");
   await page.locator(".cm-content").press("End");
   await page.keyboard.type("X");
-  await save();
+  await saveEdited();
   await expect(filename()).toHaveText("source.txt");
   assert.equal(await fs.readFile(original, "utf8"), "first\r\nsecond\r\nX");
   assert.equal((await fs.readFile(legacy)).toString("hex"), "636166e9");
@@ -102,7 +131,7 @@ try {
   await expect(page.locator("#encoding-status")).toHaveText("UTF-16BE · CRLF");
   await page.locator(".cm-content").press("End");
   await page.keyboard.type("X");
-  await save();
+  await saveEdited();
   await expect(filename()).toHaveText("utf16.txt");
   assert.deepEqual(
     await fs.readFile(utf16),
@@ -113,7 +142,7 @@ try {
   await page.keyboard.type(" unsaved");
   await expect(filename()).toHaveText("utf16.txt");
   await expect(filename()).toHaveAttribute("data-dirty", "true");
-  await app.close();
+  await closeDesktop();
   app = await launch();
   page = await app.firstWindow();
   await expect(filename()).toHaveText("utf16.txt");
@@ -274,7 +303,7 @@ try {
   );
   await expect(filename()).toHaveText("demo.HTM");
   await expect(filename()).toHaveAttribute("data-dirty", "true");
-  await save();
+  await saveEdited();
   await expect(filename()).toHaveText("demo.HTM");
   assert.equal(
     await fs.readFile(html, "utf8"),
@@ -395,7 +424,7 @@ try {
     .toBe(true);
   await expect(filename()).toHaveText("tree.HTM");
   await expect(filename()).toHaveAttribute("data-dirty", "true");
-  await save();
+  await saveEdited();
   await expect(filename()).toHaveText("tree.HTM");
   const closed = page.waitForEvent("close");
   await attemptClose().catch(() => {});
@@ -403,7 +432,22 @@ try {
   console.log(
     "PASS: saved document can quit with failed recovery; dirty document can cancel",
   );
+} catch (error) {
+  failed = true;
+  console.error("Native document smoke failed:", error);
+  throw error;
 } finally {
-  await app?.close().catch(() => {});
-  await fs.rm(root, { recursive: true, force: true });
+  try {
+    await closeDesktop();
+  } catch (error) {
+    if (!failed) throw error;
+    console.error("Native document smoke cleanup failed:", error);
+  } finally {
+    await fs
+      .rm(root, { recursive: true, force: true, maxRetries: 3 })
+      .catch((error) => {
+        if (!failed) throw error;
+        console.error("Native document smoke cleanup failed:", error);
+      });
+  }
 }

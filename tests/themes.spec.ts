@@ -27,18 +27,21 @@ test("switching themes preserves the live editor, selection, viewport and undo h
     });
   });
   await expect(page.locator("#preview h2")).toHaveCount(80);
-  const state = await page.evaluate(async () => {
-    const w = window as any;
-    const view = w.__quil.view;
-    const line = view.state.doc.line(34);
+  await page.evaluate(() => {
+    const { view } = (window as any).__quil;
+    const line = view.state.doc.line(Math.floor(view.state.doc.lines / 2));
     view.dispatch({
       changes: { from: line.from, insert: "中文" },
       selection: { anchor: line.from, head: line.from + 2 },
       scrollIntoView: true,
     });
-    await new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve)),
-    );
+  });
+  await expect
+    .poll(() => page.locator(".cm-scroller").evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  const state = await page.evaluate(() => {
+    const w = window as any;
+    const view = w.__quil.view;
     w.__quilThemeSnapshot = { view, doc: view.state.doc };
     return {
       selection: view.state.selection.toJSON(),

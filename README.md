@@ -1,14 +1,14 @@
 # Quil
 
-支持 Markdown、TXT、JSON 和 HTML 的本地桌面编辑器。基于仓库里的 PRD v1.1 独立实现，不依赖 Typora 的代码、资源或逆向结果。当前源码版本为 **1.0.0-rc.1**，面向开发预览，不是 PRD 全量验收通过的正式版。
+支持 Markdown、TXT、JSON 和 HTML 的本地桌面编辑器。基于仓库里的 PRD v1.1 独立实现，不依赖 Typora 的代码、资源或逆向结果。当前源码版本为 **1.0.0-rc.2**，面向开发预览，不是 PRD 全量验收通过的正式版。
 
 ## 下载体验
 
-三平台安装包发布在 [GitHub Releases](https://github.com/JeremyCHEN2001/Quil-editor/releases)（开发预览版，未签名/未公证）。macOS 与 Windows 首次打开会被系统拦截，放行步骤见 [安装指引](docs/INSTALL.md)。推送预览标签（如 `v1.0.0-rc.1`）会由 `.github/workflows/release.yml` 自动验证并构建 macOS arm64/x64、Windows、Linux 安装包，再创建预览发布草稿。
+三平台安装包发布在 [GitHub Releases](https://github.com/JeremyCHEN2001/Quil-editor/releases)（开发预览版，未签名/未公证）。macOS 与 Windows 首次打开会被系统拦截，放行步骤见 [安装指引](docs/INSTALL.md)。推送预览标签（如 `v1.0.0-rc.2`）会由 `.github/workflows/release.yml` 自动验证并构建 macOS arm64/x64、Windows、Linux 安装包，再创建预览发布草稿。
 
 ### 安装包与当前源码
 
-`v1.0.0-rc.1` 安装包使用「专注」等旧视图名称。下图和本文的操作步骤对应当前工作区的开发版，可按下节从源码运行。任务框原位勾选和切回窗口时检查磁盘文件均为 RC1 之后的改动。
+下图和本文的操作步骤对应 `v1.0.0-rc.2`。如果仍在用 RC1，Markdown 的即时编辑视图标为「专注」，且没有任务框原位勾选和切回窗口时检查磁盘文件。
 
 ![开发版 Markdown 即时编辑：任务框、大纲和纯享模式入口](docs/images/quil-writing.png)
 
