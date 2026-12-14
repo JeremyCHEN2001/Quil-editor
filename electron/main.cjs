@@ -509,7 +509,7 @@ handle("document:save", async (text, saveAs, suggestedName, id, resources) => {
         });
         if (response !== 1) return null;
       } else if (!saveAs && digest(text) === baseline) {
-        return { name: path.basename(target), format };
+        return { name: path.basename(target), format, unchanged: true };
       }
     }
     let nextFormat = format;

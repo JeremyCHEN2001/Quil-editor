@@ -1,4 +1,15 @@
-import { compareDocuments, type DiskState } from "./disk-changes";
+import {
+  browserDrafts,
+  handoffBrowserDraft,
+  initialBrowserDraft,
+  newBrowserDraftId,
+  rememberBrowserDraft,
+  writeBrowserDraft,
+  type BrowserDraft,
+} from "./browser-drafts";
+import { encodeBrowserText, readBrowserText } from "./browser-text-file";
+import type { DiskState } from "./disk-changes";
+import { setupDiskDiffDialog } from "./disk-diff-dialog";
 import { locateHit, type SearchAnchor } from "./search-position";
 import { fileKind, prettyJson, jsonError, plainHtml } from "./formats";
 import { html } from "@codemirror/lang-html";
@@ -101,7 +112,11 @@ interface Desktop extends WorkspaceBridge {
     name: string,
     id?: string,
     resources?: string[],
-  ) => Promise<{ name: string; format: TextFormat } | null>;
+  ) => Promise<{
+    name: string;
+    format: TextFormat;
+    unchanged?: boolean;
+  } | null>;
   exportFile: (content: string, extension: string) => Promise<boolean>;
   onCommand: (cb: (command: string) => void) => void;
 }
@@ -127,6 +142,8 @@ const $ = <T extends HTMLElement = HTMLElement>(selector: string) =>
 configureAssets(window.quil?.readImage);
 const settings = readSettings();
 document.documentElement.dataset.theme = settings.theme;
+const browserSession = window.quil ? undefined : initialBrowserDraft();
+const startingBrowserDraft = browserSession?.draft;
 const draft: Draft | null = window.quil
   ? ((await window.quil.readRecovery().catch((error) => {
       const panel = document.createElement("p"),
@@ -137,10 +154,14 @@ const draft: Draft | null = window.quil
       $("#app").replaceChildren(panel, retry);
       throw error;
     })) ?? readDraft())
-  : readDraft();
+  : (startingBrowserDraft ?? null);
 let sessionId = draft?.sessionId;
 if (!sessionId && window.quil) sessionId = await window.quil.reset();
 let textFormat = draft?.format;
+let mixedSource = startingBrowserDraft?.mixedSource;
+let browserDraftId = browserSession?.writerId ?? "";
+let browserDraftPending = false;
+let browserDraftSaved = !!startingBrowserDraft;
 let replacing = false;
 let name = draft?.name || "开始写作.md";
 let htmlMode: Mode = "split";
@@ -188,9 +209,9 @@ let active = true,
   locked = false;
 const icons = { sidebar: "▤", focus: "▱", split: "◫", source: "‹›" };
 $("#app").innerHTML =
-  `<header id="titlebar" class="titlebar"><div class="brand"><img class="brand-mark brand-icon" src="./favicon.svg" alt="Quil"> Quil</div><div class="file-summary"><span id="filename"></span><span id="file-status" role="status"></span><button id="save-retry" hidden>重试</button><button id="save-copy" hidden>另存为</button></div><button id="save" class="quiet">保存 <kbd>⌘ S</kbd></button></header>
+  `<header id="titlebar" class="titlebar"><div class="brand"><img class="brand-mark brand-icon" src="./favicon.svg" alt="Quil"> Quil</div><div class="file-summary"><span id="filename"></span><span id="file-status" role="status"></span><button id="save-retry" hidden>重试</button><button id="save-copy" hidden>另存为</button></div><button id="save" class="quiet">${window.quil ? "保存" : "下载副本"} <kbd>⌘ S</kbd></button></header>
 <div id="disk-notice" hidden><span role="status" id="disk-label"></span><button id="disk-compare">查看差异</button><button id="disk-copy">另存为</button></div>
-<dialog id="disk-diff"><h2>文件差异</h2><p></p><div class="diff-panes"><section><h3>当前编辑内容</h3><pre></pre></section><section><h3>磁盘版本</h3><pre></pre></section></div><form method="dialog"><button autofocus>返回编辑</button></form></dialog>
+<dialog id="disk-diff"></dialog>
 <div id="toolbar" class="toolbar"><div class="tools"><button id="sidebar-toggle" title="切换侧栏" aria-label="切换侧栏" aria-controls="sidebar">${icons.sidebar}</button><span class="tool-separator"></span><button id="new" aria-label="新建文档" title="新建文档">＋</button><button id="open" title="打开 Markdown / TXT / JSON / HTML 文件">打开</button><span class="tool-separator"></span><div id="md-tools"><button id="heading-picker" title="标题与正文" aria-haspopup="menu">H₁</button><button data-format="bold" title="加粗"><b>B</b></button><button data-format="italic" title="斜体"><i>I</i></button><button data-format="link" title="链接">↗</button><button data-format="code" title="代码">{ }</button><button id="insert-table" title="插入表格" aria-label="插入表格">▦</button><button id="insert-image" title="插入图片" aria-label="插入图片">▧</button></div><button id="search" aria-label="查找与替换" title="查找替换（⌘/Ctrl F）">⌕</button>
 <select id="file-kind" aria-label="文档格式">
   <option value="markdown">Markdown</option><option value="text">TXT</option>
@@ -201,13 +222,13 @@ $("#app").innerHTML =
 <div class="workspace"><aside id="sidebar"><div id="side-switch" role="group" aria-label="侧栏内容" hidden><button id="side-files">文件</button><button id="side-outline">大纲</button></div><div id="document" class="document-item"><span>▧</span><span id="document-name"></span></div><div id="workspace-panel"><button id="quick-open">快速打开</button>
 <button id="workspace-search">搜索工作区</button>
 <div id="file-tree"></div></div><div id="outline-panel"><div class="outline-heading">文档大纲 <span id="heading-count"></span></div><nav id="outline" aria-label="文档大纲"></nav></div></aside><main id="workspace"><div id="empty" hidden><span class="empty-mark">Q</span><h1>下一页，从这里开始。</h1><p>打开 Markdown、TXT、JSON 或 HTML，或写下新的想法。</p><button id="empty-new">新建文档</button><button id="empty-open">打开文件</button></div><section id="editor-pane"><div class="pane-label" id="editor-label">MARKDOWN <span>可编辑</span></div><div id="editor"></div></section><div id="divider" role="separator" aria-label="调整分栏比例" aria-orientation="vertical" tabindex="0"></div><section id="preview-pane"><div class="pane-label">PREVIEW <span class="preview-actions"><span id="preview-label" aria-live="polite">实时预览 · 只读</span><span id="html-preview-controls" hidden><button type="button" id="preview-pause" aria-pressed="false">暂停自动刷新</button><button type="button" id="preview-refresh">刷新预览</button></span></span></div><div id="preview" class="prose" tabindex="0"></div></section></main></div>
-<footer><details class="save-info"><summary>恢复记录</summary><span id="save-status">正在准备草稿</span></details><div class="status-details"><span id="position"></span><span id="word-count"></span><button type="button" id="format-status" disabled>Markdown</button><span id="encoding-status">UTF-8</span></div><div class="layout-controls"><button type="button" id="navigation-restore" aria-controls="titlebar toolbar" hidden>展开顶部导航</button><button type="button" id="sidebar-compact-toggle" aria-controls="sidebar" hidden>收起侧边栏</button><button type="button" id="distraction-free" aria-pressed="false" title="隐藏导航栏和侧栏 · Esc 退出">纯享模式</button></div></footer>
+<footer><details class="save-info"><summary>恢复记录</summary><div class="recovery-panel"><span id="save-status">正在准备草稿</span><button id="find-drafts" hidden>找回草稿</button></div></details><div class="status-details"><span id="position"></span><span id="word-count"></span><button type="button" id="format-status" disabled>Markdown</button><span id="encoding-status">UTF-8</span></div><div class="layout-controls"><button type="button" id="navigation-restore" aria-controls="titlebar toolbar" hidden>展开顶部导航</button><button type="button" id="sidebar-compact-toggle" aria-controls="sidebar" hidden>收起侧边栏</button><button type="button" id="distraction-free" aria-pressed="false" title="隐藏导航栏和侧栏 · Esc 退出">纯享模式</button></div></footer>
 <div id="menu" hidden>
 <div id="compact-tools"></div><button id="command-palette" title="命令面板（Cmd/Ctrl+K）">命令面板</button>
 <fieldset class="theme-picker"><legend>主题</legend><div class="theme-options">
 ${themeOptions.map(({ id, label }) => `<label class="theme-option"><input type="radio" name="theme" value="${id}"${id === settings.theme ? " checked" : ""}><span class="theme-swatch" data-swatch="${id}" aria-hidden="true"></span>${label}</label>`).join("")}
 </div></fieldset>
-<div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="navigation-collapse" aria-controls="titlebar toolbar">收起顶部导航</button><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><hr><label><input type="checkbox" id="remote-images">加载当前文档的 HTTPS 图片</label><button id="save-as">另存为…</button><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json,.html,.htm" hidden>`;
+<div class="menu-caption">写作偏好</div><label><input type="checkbox" id="line-numbers">显示源码行号</label><label><input type="checkbox" id="typewriter">打字机模式</label><label><input type="checkbox" id="dim">对焦当前段落</label><label><input type="checkbox" id="readonly">只读锁定</label><button id="navigation-collapse" aria-controls="titlebar toolbar">收起顶部导航</button><button id="cycle">循环切换视角 <kbd>⌘/Ctrl ⇧ P</kbd></button><hr><label><input type="checkbox" id="remote-images">加载当前文档的 HTTPS 图片</label><button id="save-as"${window.quil ? "" : " hidden"}>另存为…</button><button id="export-md">导出 Markdown</button><button id="export-html">导出 HTML</button><button id="print">打印 / 导出 PDF</button><button id="close">关闭文档</button></div><div id="toast" role="status"></div><input id="file-input" type="file" accept=".md,.markdown,.mdown,.txt,.json,.html,.htm" hidden>`;
 if (settings.theme === "glass") mountGlassEffects();
 $("#save kbd").textContent = /Mac/i.test(navigator.platform) ? "⌘ S" : "Ctrl S";
 const htmlPreview = createHtmlPreviewPane(
@@ -243,7 +264,7 @@ function updateSidebar() {
   $("#side-switch").hidden = !hasWorkspace || !outline;
   $("#side-files").setAttribute("aria-pressed", String(showFiles));
   $("#side-outline").setAttribute("aria-pressed", String(!showFiles));
-  $("#workspace-panel").hidden = hasWorkspace && !showFiles;
+  $("#workspace-panel").hidden = !window.quil || (hasWorkspace && !showFiles);
   $("#outline-panel").hidden = !outline || (hasWorkspace && showFiles);
   $("#quick-open").hidden = $("#workspace-search").hidden = !hasWorkspace;
 }
@@ -332,6 +353,14 @@ function formatJsonDocument(notify = true) {
       );
   }
 }
+const editingKeymap = window.quil
+  ? defaultKeymap
+  : defaultKeymap
+      .filter((binding) => binding.mac !== "Ctrl-p")
+      .map((binding) =>
+        binding.mac === "Ctrl-f" ? { ...binding, shift: undefined } : binding,
+      );
+
 function createState(text: string, filename = name) {
   const normalized = text.replace(/\r\n?/g, "\n");
   return EditorState.create({
@@ -377,7 +406,7 @@ function createState(text: string, filename = name) {
         },
         ...searchKeymap,
 
-        ...defaultKeymap,
+        ...editingKeymap,
         indentWithTab,
         {
           key: "Mod-b",
@@ -402,6 +431,7 @@ function createState(text: string, filename = name) {
           )
             queueMicrotask(() => formatJsonDocument(false));
           dirty = true;
+          browserDraftPending = true;
           updateTitle();
           clearTimeout(draftTimer);
           draftTimer = window.setTimeout(saveDraft, 350);
@@ -465,10 +495,41 @@ function toast(message: string) {
   $("#toast").classList.add("visible");
   setTimeout(() => $("#toast").classList.remove("visible"), 3500);
 }
+function reportDraft(ok: boolean, exists = true) {
+  $<HTMLDetailsElement>(".save-info").classList.toggle("failed", !ok);
+  $(".save-info summary").textContent = ok ? "恢复记录" : "草稿恢复不可用";
+  $("#save-status").textContent = !ok
+    ? "草稿写入失败，请保留文件副本"
+    : exists
+      ? "草稿已保存在此设备"
+      : "当前文档暂无恢复草稿";
+}
+function saveWebDraft() {
+  if (!browserDraftPending) {
+    reportDraft(true, browserDraftSaved);
+    return true;
+  }
+  const ok = writeBrowserDraft({
+    id: browserDraftId,
+    updatedAt: Date.now(),
+    text: view.state.doc.toString(),
+    name,
+    dirty,
+    format: textFormat,
+    mixedSource,
+  });
+  if (ok) {
+    browserDraftPending = false;
+    browserDraftSaved = true;
+  }
+  reportDraft(ok);
+  return ok;
+}
 let pendingDraft: Draft | undefined;
 let draftWrite: Promise<boolean> | undefined;
 function saveDraft() {
   if (!active) return Promise.resolve(true);
+  if (!window.quil) return Promise.resolve(saveWebDraft());
   pendingDraft = { text: view.state.doc.toString(), name, dirty, sessionId };
   if (!draftWrite) draftWrite = Promise.resolve().then(flushDrafts);
   return draftWrite;
@@ -479,18 +540,8 @@ async function flushDrafts() {
     while (pendingDraft) {
       const record = pendingDraft;
       pendingDraft = undefined;
-      ok = window.quil
-        ? await window.quil.writeRecovery(record).catch(() => false)
-        : store("quil.draft", record);
-      if (record.sessionId === sessionId && !pendingDraft) {
-        $<HTMLDetailsElement>(".save-info").classList.toggle("failed", !ok);
-        $(".save-info summary").textContent = ok
-          ? "恢复记录"
-          : "草稿恢复不可用";
-        $("#save-status").textContent = ok
-          ? "草稿已保存在此设备"
-          : "本地存储不可用，请手动保存";
-      }
+      ok = await window.quil!.writeRecovery(record).catch(() => false);
+      if (record.sessionId === sessionId && !pendingDraft) reportDraft(ok);
     }
     return ok;
   } finally {
@@ -509,14 +560,17 @@ function updateTitle() {
   const message = !active
     ? ""
     : saveError
-      ? "保存失败"
+      ? window.quil
+        ? "保存失败"
+        : "下载失败"
       : dirty
         ? "未保存"
         : confirmedSave;
   if (status.textContent !== message) status.textContent = message;
   status.title = saveError;
   status.classList.toggle("failed", !!saveError);
-  $("#save-copy").hidden = $("#save-retry").hidden = !active || !saveError;
+  $("#save-retry").hidden = !active || !saveError;
+  $("#save-copy").hidden = !window.quil || !active || !saveError;
   $("#document-name").textContent = name;
   document.title = `${name} — Quil`;
 }
@@ -586,45 +640,69 @@ function updateStatus() {
   $("#word-count").textContent =
     `${view.state.doc.length.toLocaleString()} 字符`;
 }
-let outlineEntries: { from: number; button: HTMLButtonElement }[] = [];
+type OutlineHeading = ReturnType<typeof parsedMarkdown>["headings"][number];
+const outlineEntries: {
+  from: number;
+  heading: OutlineHeading;
+  button: HTMLButtonElement;
+}[] = [];
 let selectedHeading: HTMLButtonElement | undefined;
 let pendingOutlineChanges: ChangeDesc | undefined;
+function visitHeading(index: number) {
+  let from = outlineEntries[index].from;
+  if (pendingOutlineChanges) {
+    from = view.state.doc.lineAt(pendingOutlineChanges.mapPos(from, 1)).from;
+    updateOutline();
+    if (!outlineEntries.some((entry) => entry.from === from)) return;
+  }
+  view.dispatch({
+    selection: { anchor: from },
+    effects: EditorView.scrollIntoView(from, { y: "start" }),
+  });
+  view.focus();
+}
 function updateOutline() {
+  clearTimeout(outlineTimer);
   pendingOutlineChanges = undefined;
   const doc = view.state.doc;
   const enabled = active && fileKind(name) === "markdown";
   const headings = enabled ? parsedMarkdown(doc).headings : [];
+  while (outlineEntries.length > headings.length)
+    outlineEntries.pop()!.button.remove();
   const fragment = document.createDocumentFragment();
-  outlineEntries = headings.map((heading) => {
+  headings.forEach((heading, index) => {
     const from = doc.line(heading.line).from;
-    const button = document.createElement("button");
-    button.textContent = heading.text;
-    button.title = `第 ${heading.line} 行 · ${heading.text}`;
-    button.dataset.line = String(heading.line);
-    button.style.paddingLeft = `${18 + (heading.level - 1) * 13}px`;
-    button.onclick = () => {
-      if (view.state.doc !== doc) {
-        const mapped = pendingOutlineChanges?.mapPos(from, 1);
-        updateOutline();
-        if (mapped !== undefined) {
-          const lineStart = view.state.doc.lineAt(mapped).from;
-          outlineEntries
-            .find((entry) => entry.from === lineStart)
-            ?.button.click();
-        }
+    const old = outlineEntries[index];
+    if (old) {
+      old.from = from;
+      if (
+        old.heading.line === heading.line &&
+        old.heading.text === heading.text &&
+        old.heading.level === heading.level
+      )
         return;
-      }
-      view.dispatch({
-        selection: { anchor: from },
-        effects: EditorView.scrollIntoView(from, { y: "start" }),
-      });
-      view.focus();
-    };
-    fragment.append(button);
-    return { from, button };
+    }
+    const button = old?.button ?? document.createElement("button");
+    if (!old) {
+      button.onclick = () => visitHeading(index);
+      fragment.append(button);
+    }
+    if (old?.heading.text !== heading.text) button.textContent = heading.text;
+    if (
+      old?.heading.line !== heading.line ||
+      old.heading.text !== heading.text
+    ) {
+      button.title = `第 ${heading.line} 行 · ${heading.text}`;
+      button.dataset.line = String(heading.line);
+    }
+    if (old?.heading.level !== heading.level)
+      button.style.paddingLeft = `${18 + (heading.level - 1) * 13}px`;
+    outlineEntries[index] = { from, heading, button };
   });
-  $("#outline").replaceChildren(fragment);
-  $("#heading-count").textContent = enabled ? String(headings.length) : "";
+  if (fragment.firstChild) $("#outline").append(fragment);
+  const count = enabled ? String(headings.length) : "";
+  if ($("#heading-count").textContent !== count)
+    $("#heading-count").textContent = count;
   updateOutlineSelection();
   if (currentMode() === "source") releaseParsedMarkdown();
 }
@@ -748,9 +826,8 @@ function setMode(mode: Mode) {
   clearTimeout(previewTimer);
   if (showsPreview(mode)) updatePreview();
   else {
-    htmlPreview.invalidate();
+    htmlPreview.hide();
     if (mode === "source") releaseParsedMarkdown();
-    $("#preview").replaceChildren();
   }
   requestAnimationFrame(() => {
     if (epoch !== modeEpoch) return;
@@ -833,23 +910,48 @@ async function save(saveAs = false, fromReplacement = false) {
       );
       if (!result) return false;
       textFormat = result.format;
+      const changedKind = fileKind(result.name) !== fileKind(name);
       name = result.name;
-      view.dispatch({
-        effects: languageConfig.reconfigure(languageExtensions()),
-      });
-      configureFormat();
-      resetAssets();
-      htmlPreview.invalidate();
-      setMode(currentMode());
-      void hydrateImages(view.dom);
-      schedulePreview();
-      void fileTree.refresh();
-    } else
-      download(
-        view.state.doc.toString(),
-        name,
-        fileKind(name) === "html" ? "text/html" : "text/markdown",
-      );
+      if (!result.unchanged) {
+        view.dispatch({
+          effects: languageConfig.reconfigure(languageExtensions()),
+        });
+        configureFormat();
+        resetAssets();
+        if (changedKind) htmlPreview.reset();
+        else htmlPreview.invalidateResources();
+        setMode(currentMode());
+        void hydrateImages(view.dom);
+        void fileTree.refresh();
+      }
+    } else {
+      const text = snapshot.toString();
+      if (textFormat?.mixed && mixedSource?.replace(/\r\n?/g, "\n") !== text) {
+        const ending =
+          textFormat.newline === "\r\n"
+            ? "CRLF"
+            : textFormat.newline === "\r"
+              ? "CR"
+              : "LF";
+        if (
+          !confirm(
+            `原文件包含混合换行。下载修改后的副本时，将统一使用 ${ending} 换行。是否继续？`,
+          )
+        )
+          return false;
+      }
+      const kind = fileKind(name);
+      const mime =
+        kind === "html"
+          ? "text/html"
+          : kind === "json"
+            ? "application/json"
+            : kind === "markdown"
+              ? "text/markdown"
+              : "text/plain";
+      download(encodeBrowserText(text, textFormat, mixedSource), name, mime);
+      browserDraftPending ||= dirty;
+    }
     clearDiskNotice();
     saveError = "";
     confirmedSave = window.quil ? "已保存" : "已请求下载";
@@ -868,7 +970,7 @@ async function save(saveAs = false, fromReplacement = false) {
     failedSaveAs = saveAs;
     saveError = String(error);
     updateTitle();
-    toast(`保存失败：${saveError}`);
+    toast(`${window.quil ? "保存失败" : "下载失败"}：${saveError}`);
     return false;
   } finally {
     saving = false;
@@ -966,19 +1068,15 @@ async function checkDisk() {
 }
 window.addEventListener("focus", () => void checkDisk());
 $("#disk-copy").onclick = () => void save(true);
-function renderDiskDiff(text: string) {
-  const diff = compareDocuments(view.state.doc.toString(), text);
-  $("#disk-diff p").textContent = diff.summary;
-  const panes = document.querySelectorAll("#disk-diff pre");
-  panes[0].textContent = diff.local;
-  panes[1].textContent = diff.disk;
-}
+const showDiskDiff = setupDiskDiffDialog($<HTMLDialogElement>("#disk-diff"));
+const renderDiskDiff = (text: string) =>
+  showDiskDiff(view.state.doc.toString(), text);
 $("#disk-compare").onclick = () => {
   if (diskChange?.kind !== "changed") return;
   renderDiskDiff(diskChange.text);
   $<HTMLDialogElement>("#disk-diff").showModal();
 };
-function download(text: string, filename: string, type: string) {
+function download(text: BlobPart, filename: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement("a");
   a.href = url;
@@ -993,12 +1091,14 @@ async function replaceDocument(action: () => Promise<void>) {
   }
   replacing = true;
   try {
-    if (
-      !(await confirmReplacement(dirty, window.quil?.confirmReplace, () =>
-        save(false, true),
-      ))
-    )
-      return false;
+    const allowed = window.quil
+      ? await confirmReplacement(dirty, window.quil.confirmReplace, () =>
+          save(false, true),
+        )
+      : (await saveDraft()) ||
+        !dirty ||
+        confirm("草稿无法写入。继续会离开当前未保存的内容，是否继续？");
+    if (!allowed) return false;
     await action();
     return true;
   } catch (error) {
@@ -1042,6 +1142,7 @@ function locationReloadDocument(
   text: string,
   filename: string,
   prepared = prepareDocument(text, filename),
+  recovered?: BrowserDraft,
 ) {
   resetAssets();
   setRemoteImages(false);
@@ -1051,10 +1152,16 @@ function locationReloadDocument(
   clearDiskNotice();
   confirmedSave = saveError = "";
   dirty = prepared.changed;
+  if (!window.quil) {
+    // A restored snapshot gets a fresh writer so two tabs can edit it safely.
+    browserDraftId = newBrowserDraftId();
+    browserDraftPending = !recovered;
+    browserDraftSaved = !!recovered;
+    rememberBrowserDraft(recovered?.id ?? "");
+  }
   name = filename;
   htmlMode = "split";
   htmlPreview.reset();
-  $("#preview").replaceChildren();
   view.setState(prepared.state);
   $("#empty").hidden = true;
   document
@@ -1087,13 +1194,17 @@ async function newDocument() {
     sessionId = await window.quil?.reset();
     clearDiskNotice();
     textFormat = undefined;
+    mixedSource = undefined;
     locationReloadDocument("", "未命名.md");
   });
 }
-async function renderOutput(root: HTMLElement) {
+function fillOutput(root: HTMLElement) {
   const text = view.state.doc.toString();
   root.innerHTML =
     fileKind(name) === "markdown" ? renderMarkdown(text) : plainHtml(text);
+}
+async function renderOutput(root: HTMLElement) {
+  fillOutput(root);
   const [, issues] = await Promise.all([
     renderDiagrams(root),
     hydrateImages(root),
@@ -1108,6 +1219,10 @@ async function exportFile(extension: string) {
   if (!active) return;
   const text = view.state.doc.toString();
   if (extension === "md" && fileKind(name) !== "markdown") {
+    if (!window.quil) {
+      await save();
+      return;
+    }
     download(
       text,
       name,
@@ -1239,6 +1354,8 @@ kinds.onchange = async () => {
     sessionId = await window.quil?.reset();
     clearDiskNotice();
     textFormat = undefined;
+    mixedSource = undefined;
+    browserDraftPending = true;
     name =
       name.replace(/\.[^.]+$/, "") +
       ({ markdown: ".md", text: ".txt", json: ".json", html: ".html" }[kind] ||
@@ -1288,6 +1405,38 @@ const fileTree = setupFileTree(
   },
 );
 const picker = createPicker(toast);
+$("#find-drafts").hidden = !!window.quil;
+$("#find-drafts").onclick = () => {
+  if (window.quil) return;
+  if (active && browserDraftPending) void saveDraft();
+  picker.open("找回草稿", "按文件名查找", async (query) => {
+    const drafts = filterByWords(browserDrafts(), query, (draft) => draft.name);
+    return {
+      items: drafts.map((draft) => ({
+        title: draft.name,
+        detail: draft.updatedAt
+          ? new Date(draft.updatedAt).toLocaleString()
+          : "旧版草稿",
+        run: () =>
+          replaceDocument(async () => {
+            textFormat = draft.format;
+            mixedSource = draft.mixedSource;
+            locationReloadDocument(
+              draft.text,
+              draft.name,
+              {
+                state: createState(draft.text, draft.name),
+                changed: draft.dirty ?? true,
+              },
+              draft,
+            );
+          }),
+      })),
+      status: drafts.length ? `${drafts.length} 份草稿` : "没有可找回的草稿",
+    };
+  });
+};
+
 const cancelWorkspaceScan = () => {
   void window.quil?.cancelWorkspaceScan().catch(() => {});
 };
@@ -1378,20 +1527,7 @@ function searchWorkspace() {
 }
 function commandPalette() {
   const actions: (PickerItem & { keywords?: string })[] = [
-    {
-      title: "快速打开",
-      detail: "Cmd/Ctrl+P · 搜索工作区文件名",
-      keywords: "open file",
-      run: quickOpen,
-    },
-    {
-      title: "搜索工作区",
-      detail: "Cmd/Ctrl+Shift+F · 搜索磁盘文件内容",
-      keywords: "search find",
-      run: searchWorkspace,
-    },
     { title: "打开文件", detail: "Cmd/Ctrl+O", run: () => open() },
-    { title: "打开文件夹", run: () => $("#open-folder").click() },
     { title: "新建文档", detail: "Cmd/Ctrl+N", run: newDocument },
     { title: "切换侧边栏", run: toggleSidebar },
     {
@@ -1410,10 +1546,38 @@ function commandPalette() {
         document.querySelector<HTMLButtonElement>(".help-menu button")!.click(),
     },
   ];
+  if (window.quil) {
+    actions.push(
+      {
+        title: "快速打开",
+        detail: "Cmd/Ctrl+P · 搜索工作区文件名",
+        keywords: "open file",
+        run: quickOpen,
+      },
+      {
+        title: "搜索工作区",
+        detail: "Cmd/Ctrl+Shift+F · 搜索磁盘文件内容",
+        keywords: "search find",
+        run: searchWorkspace,
+      },
+      { title: "打开文件夹", run: () => $("#open-folder").click() },
+    );
+    if (active)
+      actions.push(
+        { title: "保存文档", detail: "Cmd/Ctrl+S", run: () => save() },
+        { title: "另存为", detail: "Cmd/Ctrl+Shift+S", run: () => save(true) },
+      );
+  } else {
+    actions.push({ title: "找回草稿", run: () => $("#find-drafts").click() });
+    if (active)
+      actions.push({
+        title: "下载副本",
+        detail: "Cmd/Ctrl+S",
+        run: () => save(),
+      });
+  }
   if (active)
     actions.push(
-      { title: "保存文档", detail: "Cmd/Ctrl+S", run: () => save() },
-      { title: "另存为", detail: "Cmd/Ctrl+Shift+S", run: () => save(true) },
       {
         title: "查找与替换",
         detail: "Cmd/Ctrl+F · 当前文档",
@@ -1633,6 +1797,21 @@ $<HTMLInputElement>("#remote-images").onchange = (event) => {
   void hydrateImages(view.dom);
   void hydrateImages($("#preview"));
 };
+if (!window.quil) {
+  let browserPrint: HTMLElement | undefined;
+  window.addEventListener("beforeprint", () => {
+    if (!active || document.querySelector("#print-content")) return;
+    browserPrint = document.createElement("article");
+    browserPrint.id = "print-content";
+    browserPrint.className = "prose";
+    fillOutput(browserPrint);
+    document.body.append(browserPrint);
+  });
+  window.addEventListener("afterprint", () => {
+    browserPrint?.remove();
+    browserPrint = undefined;
+  });
+}
 $("#print").onclick = async () => {
   if (!active) return;
   const article = document.createElement("article");
@@ -1659,7 +1838,6 @@ $("#close").onclick = async () => {
     htmlPreview.reset();
     $("#empty").hidden = false;
     $("#workspace").dataset.mode = "empty";
-    $("#preview").replaceChildren();
     showSettings(false);
     document
       .querySelectorAll<HTMLButtonElement>(
@@ -1669,9 +1847,12 @@ $("#close").onclick = async () => {
     clearTimeout(outlineTimer);
     updateOutline();
     updateTitle();
-    try {
-      localStorage.removeItem("quil.draft");
-    } catch {}
+    if (!window.quil) rememberBrowserDraft("");
+    else {
+      try {
+        localStorage.removeItem("quil.draft");
+      } catch {}
+    }
   });
 };
 $<HTMLInputElement>("#file-input").onchange = async (event) => {
@@ -1680,21 +1861,10 @@ $<HTMLInputElement>("#file-input").onchange = async (event) => {
   input.value = "";
   if (!file) return;
   await replaceDocument(async () => {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const encoding =
-      bytes[0] === 255 && bytes[1] === 254
-        ? "UTF-16LE"
-        : bytes[0] === 254 && bytes[1] === 255
-          ? "UTF-16BE"
-          : "UTF-8";
-    let text;
-    try {
-      text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
-    } catch {
-      throw Error("无法解码文件，请先转换为 UTF-8。");
-    }
-    textFormat = undefined;
-    locationReloadDocument(text, file.name);
+    const opened = readBrowserText(new Uint8Array(await file.arrayBuffer()));
+    textFormat = opened.format;
+    mixedSource = opened.mixedSource;
+    locationReloadDocument(opened.text, file.name);
   });
 };
 for (const { id } of themeOptions) {
@@ -1749,7 +1919,7 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (!event.repeat && !document.querySelector("dialog[open]"))
       toggleDistractionFree();
-  } else if (key === "p" && !event.shiftKey) {
+  } else if (key === "p" && !event.shiftKey && window.quil) {
     event.preventDefault();
     quickOpen();
   } else if (key === "k" && !event.shiftKey) {
@@ -1758,13 +1928,13 @@ document.addEventListener("keydown", (event) => {
   } else if (key === "f" && !event.shiftKey) {
     event.preventDefault();
     findInDocument();
-  } else if (key === "f" && event.shiftKey) {
+  } else if (key === "f" && event.shiftKey && window.quil) {
     event.preventDefault();
     searchWorkspace();
   } else if (key === "p" && event.shiftKey) {
     event.preventDefault();
     cycle();
-  } else if (key === "s") {
+  } else if (key === "s" && (window.quil || !event.shiftKey)) {
     event.preventDefault();
     void save(event.shiftKey);
   } else if (key === "o") {
@@ -1776,6 +1946,11 @@ document.addEventListener("keydown", (event) => {
   }
 });
 let closing = false;
+window.addEventListener("pagehide", (event) => {
+  if (window.quil || !active) return;
+  saveWebDraft();
+  if (!event.persisted) handoffBrowserDraft(browserDraftId);
+});
 window.addEventListener("beforeunload", () => {
   if (!closing) void saveDraft();
 });

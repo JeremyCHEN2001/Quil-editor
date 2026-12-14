@@ -1245,7 +1245,7 @@ footer > .status-details {
 .save-info summary {
   cursor: pointer;
 }
-.save-info[open] span {
+.save-info[open] .recovery-panel {
   position: absolute;
   bottom: 25px;
   left: 0;
@@ -1255,6 +1255,12 @@ footer > .status-details {
   padding: 9px;
   border-radius: 6px;
   z-index: 4;
+}
+.recovery-panel button {
+  display: block;
+  margin-top: 6px;
+  color: var(--accent-text);
+  padding: 5px 8px;
 }
 #app.distraction-free .save-info {
   display: none;
@@ -1342,6 +1348,28 @@ footer > .status-details {
   border: 1px solid var(--border);
   border-radius: 10px;
   color: inherit;
+}
+.diff-controls,
+.diff-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.diff-controls select,
+.diff-pages input {
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--control-border);
+  border-radius: 4px;
+  max-width: 100%;
+}
+.diff-pages input {
+  width: 6em;
+}
+.diff-lines {
+  color: var(--muted);
+  font-size: 12px;
 }
 .diff-panes {
   display: grid;

@@ -12,6 +12,7 @@ export function createHtmlPreviewPane(
 ) {
   let revision = 0;
   let rendered: Text | undefined;
+  let resourcesChanged = false;
   let paused = false;
   let frameId = 0;
   let position = { x: 0, y: 0 };
@@ -54,7 +55,11 @@ export function createHtmlPreviewPane(
 
   async function show(doc: Text, manual = false) {
     describe(doc);
-    if (!manual && (paused || large(doc) || rendered === doc)) return;
+    if (
+      !manual &&
+      (paused || large(doc) || (rendered === doc && !resourcesChanged))
+    )
+      return;
     const request = ++revision;
     const isCurrent = () => request === revision;
     status.textContent = "预览更新中…";
@@ -77,6 +82,7 @@ export function createHtmlPreviewPane(
       frameId = request;
       frame.srcdoc = content;
       rendered = doc;
+      resourcesChanged = false;
       describe(doc);
     } catch {
       if (isCurrent()) status.textContent = "预览更新失败";
@@ -86,13 +92,22 @@ export function createHtmlPreviewPane(
   return {
     show,
     cancel,
-    invalidate() {
+    invalidateResources() {
       cancel();
+      // A save may rebind relative assets, not discard the paused frame.
+      resourcesChanged = true;
+    },
+    hide() {
+      cancel();
+      if (paused && rendered) return;
       rendered = undefined;
+      host.replaceChildren();
     },
     reset() {
       cancel();
+      host.replaceChildren();
       rendered = undefined;
+      resourcesChanged = false;
       paused = false;
       position = { x: 0, y: 0 };
     },

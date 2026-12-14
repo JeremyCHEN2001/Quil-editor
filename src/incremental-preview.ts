@@ -14,15 +14,34 @@ export function patchPreview(root: HTMLElement, html: string) {
     list.push(node);
     existing.set(key, list);
   }
-  let cursor: ChildNode | null = root.firstChild;
-  for (const fresh of [...template.content.childNodes]) {
-    let node: Node = fresh;
-    if (fresh instanceof Element) {
-      const key = fresh.outerHTML;
-      node = existing.get(key)?.pop() || fresh;
-      fingerprints.set(node as Element, key);
+  const blocks = [...template.content.childNodes].map((fresh) => {
+    if (!(fresh instanceof Element)) return fresh;
+    const key = fresh.outerHTML;
+    const node = existing.get(key)?.pop() ?? fresh;
+    fingerprints.set(node, key);
+    return node;
+  });
+
+  // Remove stale blocks first so replacing one paragraph doesn't move its suffix.
+  for (const stale of existing.values())
+    for (const node of stale) node.remove();
+  let cursor = root.firstChild;
+  for (const node of blocks) {
+    // Markdown emits text separators between blocks. Reuse them in place and
+    // discard leftover separators when the following block has already survived.
+    if (node.parentNode === root) {
+      while (cursor && !(cursor instanceof Element)) {
+        const next = cursor.nextSibling;
+        cursor.remove();
+        cursor = next;
+      }
     }
-    if (node === cursor) cursor = cursor.nextSibling;
+    if (
+      cursor &&
+      (node === cursor ||
+        (!(node instanceof Element) && node.isEqualNode(cursor)))
+    )
+      cursor = cursor.nextSibling;
     else root.insertBefore(node, cursor);
   }
   while (cursor) {
