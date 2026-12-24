@@ -1,5 +1,8 @@
 # Quil
 
+[![MIT License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Desktop validation](https://github.com/JeremyCHEN2001/Quil-editor/actions/workflows/validate.yml/badge.svg)](https://github.com/JeremyCHEN2001/Quil-editor/actions/workflows/validate.yml)
+
 支持 Markdown、TXT、JSON 和 HTML 的本地桌面编辑器。基于仓库里的 PRD v1.1 独立实现，不依赖 Typora 的代码、资源或逆向结果。当前源码版本为 **1.0.0-rc.2**，面向开发预览，不是 PRD 全量验收通过的正式版。
 
 ## 下载体验
@@ -107,7 +110,7 @@ Electron 首次运行会下载二进制。如官方下载超时，可临时设�
 桌面版支持 UTF-8 和带 BOM 的 UTF-16，保存保留编码及常见换行方式。使用「文件 → 以 GB18030 打开」可读取 GB18030 文本，再通过「另存为」生成 UTF-8 副本。[本轮优化与验证](docs/REVIEW-v0.4.0.md#审查后优化验证)
 
 
-预览发布工作流会先检查版本标签、运行浏览器与原生测试，再生成三平台安装包、SHA-256 校验文件及 **Release 草稿**；维护者检查后手动发布。私有仓库的 Release 需要访问权限，小范围体验也可直接分享安装包与校验文件。正式签名发布仍使用单独的签名检查流程。
+预览发布工作流会先检查版本标签、运行浏览器与原生测试，再生成三平台安装包、SHA-256 校验文件及 **Release 草稿**；维护者检查后手动发布。可在 GitHub Releases 下载安装包与校验文件。正式签名发布仍使用单独的签名检查流程。
 
 Logo 的矢量轮廓依据 `logo.png` 重绘，保留倾斜 Q、粗细笔画和笔刷尾部；渐变代替原图纸张纹理，外边距透明。所有平台图标与应用内标识统一从 `logo.svg` 生成。
 
@@ -116,3 +119,9 @@ Logo 的矢量轮廓依据 `logo.png` 重绘，保留倾斜 Q、粗细笔画和�
 新增快速打开（Cmd/Ctrl+P）、工作区全文搜索（Cmd/Ctrl+Shift+F）与命令面板（Cmd/Ctrl+K），支持键盘选择与关闭。文件切换沿用未保存内容确认；搜索使用磁盘内容，JSON 排版后重新定位匹配。大纲使用 Markdown 解析结果，支持下划线标题和准确的代码围栏识别。
 
 搜索范围和限制见教学文档。后续优先补齐多文档会话与独立恢复、阅读主题与字体偏好、工作区索引；双向链接和插件系统需要单独设计数据模型与权限边界。
+
+## 开源与贡献
+
+Quil 采用 [MIT 许可证](LICENSE)，允许使用、修改和再分发，需保留版权及许可声明。第三方依赖的授权信息见 [第三方许可证](THIRD_PARTY_NOTICES.md)。
+
+欢迎通过 [Issues](https://github.com/JeremyCHEN2001/Quil-editor/issues) 反馈问题与建议，或参照 [贡献指引](CONTRIBUTING.md) 提交 Pull Request。安全漏洞请按 [安全报告指引](SECURITY.md) 私密报告。
